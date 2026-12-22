@@ -22,9 +22,14 @@ import (
 const (
 	EvidenceFile  = "evidence.json"
 	HTMLFile      = "report.html"
+	PDFFile       = "report.pdf"
 	SARIFFile     = "results.sarif"
 	SignatureFile = "signature.json"
 )
+
+// PDFRenderer turns the written report.html into PDF bytes. It is optional;
+// when nil, no PDF is produced.
+type PDFRenderer func(htmlPath string) ([]byte, error)
 
 type Signature struct {
 	Algorithm string            `json:"algorithm"`
@@ -61,7 +66,7 @@ func Fingerprint(pub ed25519.PublicKey) string {
 }
 
 // Write saves all outputs. key may be nil, in which case nothing is signed.
-func Write(dir string, d *Doc, p *policy.Policy, run *engine.Run, key ed25519.PrivateKey) error {
+func Write(dir string, d *Doc, p *policy.Policy, run *engine.Run, key ed25519.PrivateKey, render PDFRenderer) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -84,22 +89,32 @@ func Write(dir string, d *Doc, p *policy.Policy, run *engine.Run, key ed25519.Pr
 	files := map[string][]byte{EvidenceFile: ev, HTMLFile: page, SARIFFile: sf}
 	if run != nil {
 		files[ReproduceFile] = Script(p, run, d)
+		for name, png := range run.Shots {
+			files["evidence/"+name] = png
+		}
+	}
+	// Write everything to disk first, so the PDF step can load the HTML and
+	// its images by their real paths.
+	if err := writeFiles(dir, files); err != nil {
+		return err
+	}
+	if render != nil {
+		pdf, err := render(filepath.Join(dir, HTMLFile))
+		if err != nil {
+			return fmt.Errorf("could not make the PDF: %w", err)
+		}
+		files[PDFFile] = pdf
+		if err := writeFiles(dir, map[string][]byte{PDFFile: pdf}); err != nil {
+			return err
+		}
 	}
 	sig := &Signature{Algorithm: "Ed25519", SignedAt: time.Now().UTC().Format(time.RFC3339), Files: map[string]string{}}
 	for n, b := range files {
 		sum := sha256.Sum256(b)
 		sig.Files[n] = hex.EncodeToString(sum[:])
-		mode := os.FileMode(0o644)
-		if n == ReproduceFile {
-			mode = 0o755
-		}
-		if err := os.WriteFile(filepath.Join(dir, n), b, mode); err != nil {
-			return err
-		}
 	}
 	sigPath := filepath.Join(dir, SignatureFile)
 	if key == nil {
-		// Do not leave an older signature next to new files.
 		if err := os.Remove(sigPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -112,6 +127,23 @@ func Write(dir string, d *Doc, p *policy.Policy, run *engine.Run, key ed25519.Pr
 		return err
 	}
 	return os.WriteFile(sigPath, append(b, '\n'), 0o644)
+}
+
+func writeFiles(dir string, files map[string][]byte) error {
+	for n, b := range files {
+		mode := os.FileMode(0o644)
+		if n == ReproduceFile {
+			mode = 0o755
+		}
+		dst := filepath.Join(dir, filepath.FromSlash(n))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, b, mode); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Verify checks a report folder. If trusted is set, the signer must match it.
@@ -136,15 +168,17 @@ func Verify(dir string, trusted ed25519.PublicKey) (*Signature, ed25519.PublicKe
 		return nil, nil, fmt.Errorf("signed by a different key (%s) than the one you trust (%s)", Fingerprint(pub), Fingerprint(trusted))
 	}
 	covered := []string{EvidenceFile, HTMLFile, SARIFFile}
-	if _, ok := s.Files[ReproduceFile]; ok {
-		covered = append(covered, ReproduceFile)
+	for n := range s.Files {
+		if n == ReproduceFile || n == PDFFile || strings.HasPrefix(n, "evidence/") {
+			covered = append(covered, n)
+		}
 	}
 	for _, n := range covered {
 		want, ok := s.Files[n]
 		if !ok {
 			return nil, nil, fmt.Errorf("%s is not covered by the signature", n)
 		}
-		b, err := os.ReadFile(filepath.Join(dir, n))
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(n)))
 		if err != nil {
 			return nil, nil, err
 		}

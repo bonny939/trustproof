@@ -63,6 +63,7 @@ func titles(d *Doc) string {
 
 const planted = `agent/view invoice/read/other-tenant
 api/export invoices/read/other-tenant
+web/print invoice/read/other-tenant
 api/approve invoice/change/own
 api/edit note/change/same-tenant
 api/view invoice/field/same-tenant
@@ -271,7 +272,7 @@ func TestNoCredentialsReachTheFiles(t *testing.T) {
 	p := load(t, tiny, s.URL)
 	d := exec(t, p, nil)
 	dir := t.TempDir()
-	if err := Write(dir, d, p, nil, nil); err != nil {
+	if err := Write(dir, d, p, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []string{EvidenceFile, HTMLFile, SARIFFile} {
@@ -297,7 +298,7 @@ func TestSignatureCatchesEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Write(dir, d, p, nil, key); err != nil {
+	if err := Write(dir, d, p, nil, key, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := Verify(dir, pub); err != nil {
@@ -343,7 +344,7 @@ func TestBaseline(t *testing.T) {
 	s = httptest.NewServer(demo.New(true).Handler())
 	defer s.Close()
 	d := exec(t, load(t, src, s.URL), old)
-	if len(d.Fixed) != 5 || len(d.Untested) != 1 || d.Untested[0].Operation != "export invoices" {
+	if len(d.Fixed) != 6 || len(d.Untested) != 1 || d.Untested[0].Operation != "export invoices" {
 		t.Errorf("fixed %d, untested %d", len(d.Fixed), len(d.Untested))
 	}
 }
@@ -430,7 +431,7 @@ func TestReproductionScriptRunsAndRetests(t *testing.T) {
 	}
 	doc := Build(p, run, nil)
 	dir := t.TempDir()
-	if err := Write(dir, doc, p, run, nil); err != nil {
+	if err := Write(dir, doc, p, run, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	script := filepath.Join(dir, ReproduceFile)

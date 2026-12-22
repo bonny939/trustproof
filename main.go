@@ -14,7 +14,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"trustproof/internal/browser"
 	"trustproof/internal/demo"
 	"trustproof/internal/engine"
 	"trustproof/internal/importer"
@@ -74,6 +76,49 @@ func dispatch(ctx context.Context, args []string) (int, error) {
 	return 0, fmt.Errorf("unknown command %q. Run trustproof help", args[0])
 }
 
+// browserCapture returns a function that drives Chrome as one identity and
+// screenshots what it can see. If the identity defines a browser_login, it
+// signs in through the form with real typing and a click; otherwise it injects
+// the identity's request headers (for example a bearer token).
+func browserCapture(ch *browser.Chrome, p *policy.Policy) func(string, string, string, map[string]string, string) ([]byte, bool, error) {
+	return func(identity, door, url string, headers map[string]string, marker string) ([]byte, bool, error) {
+		s, err := ch.Open()
+		if err != nil {
+			return nil, false, err
+		}
+		defer s.Close()
+		id := p.Who(identity)
+		if id.BrowserLogin != nil {
+			bl := id.BrowserLogin
+			pass, err := policy.ExpandEnv("${" + bl.PassEnv + "}")
+			if err != nil {
+				return nil, false, err
+			}
+			if err := s.Navigate(bl.URL); err != nil {
+				return nil, false, err
+			}
+			if err := s.Type(bl.UserAt, bl.User); err != nil {
+				return nil, false, err
+			}
+			if err := s.Type(bl.PassAt, pass); err != nil {
+				return nil, false, err
+			}
+			if err := s.Click(bl.SubmitAt); err != nil {
+				return nil, false, err
+			}
+		} else if err := s.SetHeaders(headers); err != nil {
+			return nil, false, err
+		}
+		if err := s.Navigate(url); err != nil {
+			return nil, false, err
+		}
+		text, _ := s.Text()
+		onScreen := marker != "" && strings.Contains(text, marker)
+		png, err := s.Screenshot()
+		return png, onScreen, err
+	}
+}
+
 func run(ctx context.Context, args []string) (int, error) {
 	f := flag.NewFlagSet("run", flag.ContinueOnError)
 	path := f.String("policy", "trustproof.yml", "policy file")
@@ -84,6 +129,7 @@ func run(ctx context.Context, args []string) (int, error) {
 	plan := f.Bool("plan", false, "show what would be tested without sending anything")
 	key := f.String("key", "", "sign the report with this key file")
 	base := f.String("baseline", "", "evidence.json from an earlier run; only new findings fail")
+	browse := f.Bool("browser", false, "drive a real browser to capture screenshot proof and a signed PDF (needs Chrome)")
 	if err := f.Parse(args); err != nil {
 		return 2, err
 	}
@@ -98,10 +144,10 @@ func run(ctx context.Context, args []string) (int, error) {
 		showPlan(p, *writes)
 		return 0, nil
 	}
-	return execute(ctx, p, *out, *key, *base, engine.Options{Writes: *writes, Production: *prod})
+	return execute(ctx, p, *out, *key, *base, *browse, engine.Options{Writes: *writes, Production: *prod})
 }
 
-func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath string, o engine.Options) (int, error) {
+func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath string, browse bool, o engine.Options) (int, error) {
 	// Problems with the key or baseline should surface before the tests run.
 	var key ed25519.PrivateKey
 	var base *report.Doc
@@ -117,13 +163,28 @@ func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath strin
 		}
 	}
 	o.Log = func(s string) { fmt.Println("  " + s) }
+	var render report.PDFRenderer
+	if browse {
+		chromePath := browser.Find()
+		if chromePath == "" {
+			fmt.Println("No Chrome or Edge found, so screenshots and PDF are skipped. Set TRUSTPROOF_CHROME to its path to enable them.")
+		} else {
+			ch, err := browser.Launch(chromePath, 1280, 900, 40*time.Second)
+			if err != nil {
+				return 2, err
+			}
+			defer ch.Close()
+			o.Capture = browserCapture(ch, p)
+			render = ch.RenderPDF
+		}
+	}
 	fmt.Printf("Testing %s at %s\n", p.App, p.Target.BaseURL)
 	r, err := engine.Execute(ctx, p, o)
 	if err != nil {
 		return 2, err
 	}
 	d := report.Build(p, r, base)
-	if err := report.Write(out, d, p, r, key); err != nil {
+	if err := report.Write(out, d, p, r, key, render); err != nil {
 		return 2, err
 	}
 	fmt.Printf("\n%d tests, %d requests. Held %d, worked %d, got through %d, not settled %d.\n", len(d.Tests), d.Requests,
@@ -202,6 +263,7 @@ func runDemo(ctx context.Context, args []string) (int, error) {
 	out := f.String("out", "trustproof-demo", "folder for the report")
 	key := f.String("key", "", "sign the report with this key file")
 	base := f.String("baseline", "", "evidence.json from an earlier demo run")
+	browse := f.Bool("browser", false, "capture screenshot proof and a signed PDF (needs Chrome)")
 	if err := f.Parse(args); err != nil {
 		return 2, err
 	}
@@ -241,7 +303,7 @@ func runDemo(ctx context.Context, args []string) (int, error) {
 	}
 	p.Target.BaseURL = "http://" + l.Addr().String()
 	p.Target.MCPURL = p.Target.BaseURL + "/mcp"
-	return execute(ctx, p, *out, *key, *base, engine.Options{Writes: true})
+	return execute(ctx, p, *out, *key, *base, *browse, engine.Options{Writes: true})
 }
 
 func initPolicy(args []string) error {

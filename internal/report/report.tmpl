@@ -29,6 +29,7 @@ dl.facts dt{color:var(--soft);font-size:13px}dl.facts dd{margin:0;overflow-wrap:
 .id{color:var(--soft);font-size:13px}
 .pair{display:grid;grid-template-columns:140px 1fr;gap:4px 16px;margin:0}
 .pair dt{color:var(--soft)}.pair dd{margin:0 0 6px;min-width:0}
+figure.shot{margin:0}figure.shot img{max-width:100%;border:1px solid var(--line);border-radius:6px;display:block}figure.shot figcaption{color:var(--soft);font-size:13px;margin-top:6px}
 pre{background:var(--wash);border-radius:6px;padding:12px 14px;margin:0;font:13px/1.5 Consolas,"Cascadia Mono",Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:14px}
@@ -40,6 +41,14 @@ thead th{font-weight:600;color:var(--soft);font-size:13px}
 summary{cursor:pointer;color:var(--link)}summary:focus-visible{outline:2px solid var(--link);outline-offset:3px}
 ul{padding-left:20px;margin:0 0 12px}li{margin-bottom:6px;text-align:justify}
 @media(max-width:600px){.pair{grid-template-columns:1fr}.pair dd{margin-bottom:12px}h1{font-size:27px}p,li{text-align:left}}
+.stamp{display:flex;gap:22px;align-items:center;flex-wrap:wrap;margin:26px 0 0;padding:18px;border:1px solid var(--line);border-radius:10px;background:var(--wash)}
+.seal{flex:0 0 auto;width:132px;height:132px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border:3px double currentColor;transform:rotate(-7deg)}
+.stamp.passed .seal{color:var(--ok)}.stamp.failed .seal{color:var(--bad)}.stamp.incomplete .seal{color:var(--warn)}
+.seal-top{font-size:13px;letter-spacing:.14em;text-transform:uppercase;font-weight:600}
+.seal-mid{font-size:19px;font-weight:700;letter-spacing:.05em;margin:3px 0}
+.seal-bot{font-size:10px;max-width:108px;color:var(--soft)}
+.stampfacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 24px;margin:0;flex:1 1 320px}
+.stampfacts dt{color:var(--soft);font-size:12px}.stampfacts dd{margin:0;font-size:14px;overflow-wrap:anywhere}
 @media print{main{max-width:none;padding:0}body{font-size:11pt}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}.grid td span{white-space:normal;padding:3px 4px;font-size:8.5pt}.grid{font-size:9pt}details>*{display:block}}
 </style>
 </head>
@@ -50,6 +59,19 @@ ul{padding-left:20px;margin:0 0 12px}li{margin-bottom:6px;text-align:justify}
 <h1>{{.Headline}}</h1>
 <p class="lead">{{.Summary}}</p>
 </div>
+{{if .Finger}}<div class="stamp {{.Result}}">
+<div class="seal">
+<span class="seal-top">TrustProof</span>
+<span class="seal-mid">{{if eq .Result "passed"}}VERIFIED{{else if eq .Result "failed"}}FINDINGS{{else}}INCOMPLETE{{end}}</span>
+<span class="seal-bot">{{.Date}}</span>
+</div>
+<dl class="stampfacts">
+<div><dt>Application</dt><dd>{{.App}}{{with .Release}} · {{.}}{{end}}</dd></div>
+<div><dt>Environment</dt><dd>{{upper .Environment}}</dd></div>
+<div><dt>Signed with key</dt><dd>{{.Finger}}</dd></div>
+<div><dt>Verify this report</dt><dd>trustproof verify &lt;folder&gt; --pub &lt;key&gt;.pub</dd></div>
+</dl>
+</div>{{end}}
 <dl class="facts">
 <div><dt>Finished</dt><dd>{{.Date}}</dd></div>
 <div><dt>Version tested</dt><dd>{{with .Release}}{{.}}{{else}}Not recorded{{end}}</dd></div>
@@ -82,6 +104,7 @@ ul{padding-left:20px;margin:0 0 12px}li{margin-bottom:6px;text-align:justify}
 <dt>Who got in</dt><dd>{{join .Who "; "}}</dd>
 <dt>What happened</dt><dd>{{upper .What}}.</dd>
 <dt>How to fix it</dt><dd>{{.Fix}}</dd>
+{{if .Screenshot}}<dt>Screenshot</dt><dd><figure class="shot"><img src="evidence/{{.Screenshot}}" alt="Screenshot proving {{$.App}} finding"><figcaption>What a browser showed for this request.{{if .OnScreen}} The record's private marker was visible on screen.{{end}}</figcaption></figure></dd>{{end}}
 {{with $t.Evidence}}{{with .Excerpt}}<dt>Answer received</dt><dd><pre>{{.}}</pre></dd>{{end}}{{end}}
 {{with .Repro}}<dt>Repeat it</dt><dd><details><summary>Show the command</summary><pre>{{.}}</pre></details></dd>{{end}}
 </dl>

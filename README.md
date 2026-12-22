@@ -74,6 +74,33 @@ For any other framework, use `init --openapi api.json`.
 
 Exit codes: 0 all rules held, 1 a new way past the rules, 2 could not run, 3 proof incomplete.
 
+## Browser proof: screenshots and a signed PDF
+
+Add `--browser` to any run. TrustProof drives a real Chrome (or Edge) as the offending user, navigates to the page, and saves a screenshot showing exactly what that user could see, for example another tenant's invoice. It also prints the whole report to a PDF and stamps it. Both the screenshots and the PDF are covered by the same signature.
+
+```
+trustproof.exe run --policy trustproof.yml --browser --key mycompany.key
+trustproof.exe demo --browser
+```
+
+This needs Chrome or Edge on the machine. If none is found, the run still produces the HTML report and skips the screenshots and PDF. To point at a specific browser, set `TRUSTPROOF_CHROME` to its path.
+
+For a page that signs in with a cookie session instead of a token, give the identity a `browser_login` block and TrustProof will type the user name and password into the form and click submit, like a person:
+
+```yaml
+identities:
+  - name: member_a
+    tenant: sacco
+    role: member
+    browser_login:
+      url: https://staging.example.com/login
+      user: member_a@example.com
+      user_selector: "#email"
+      password_selector: "#password"
+      password_env: MEMBER_A_PASS
+      submit_selector: "button[type=submit]"
+```
+
 ## Proof of concept for each finding
 
 Every run writes `reproduce.sh` into the report folder. It is a standalone script that replays each confirmed finding and reports, one by one, whether it still happens. It needs only `curl`, and `jq` when an identity signs in. It reads credentials from the same environment variables the policy uses, so no secret is written into it.
@@ -114,6 +141,7 @@ Keep the `.key` file secret and out of Git. Share the `.pub` file. The signature
 ## Built-in limits
 
 - It only contacts the addresses in the policy and never follows redirects.
+- Screenshots and the PDF are produced by a local Chrome you already have; nothing is sent anywhere.
 - It will not touch production unless told to, and never runs write tests there.
 - Write tests are off unless you pass `--allow-writes`.
 - Credentials are removed from every file it writes. Record content is not, so use invented data.

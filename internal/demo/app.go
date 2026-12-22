@@ -127,7 +127,30 @@ func (a *App) Handler() http.Handler {
 		}
 		say(w, 404, msg("Invoice not found."))
 	}))
-	// The web page. It is correct, and it hides the margin from clerks.
+	// A "print view" web page. When not fixed it loads any invoice by id,
+	// ignoring the tenant, so another SACCO's invoice shows in the browser.
+	m.HandleFunc("GET /invoices/{id}/print", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		u, ok := who(r)
+		if !ok {
+			http.Redirect(w, r, "/login", http.StatusFound)
+			return
+		}
+		v := a.find(u, r.PathValue("id"))
+		if !a.Fixed {
+			n, _ := strconv.Atoi(r.PathValue("id"))
+			v = a.rows[n]
+		}
+		if v == nil {
+			http.Error(w, "Invoice not found.", 404)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, "<!DOCTYPE html><html><body><h1>Invoice %d</h1><p>Customer: %s</p><p>Reference: %s</p><p>Total: %d</p></body></html>",
+			v.ID, html.EscapeString(v.Customer), html.EscapeString(v.Memo), v.Total)
+	})
+	// The normal web page. It is correct, and it hides the margin from clerks.
 	m.HandleFunc("GET /invoices/{id}", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
 		defer a.mu.Unlock()

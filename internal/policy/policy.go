@@ -64,11 +64,23 @@ type Target struct {
 }
 
 type Identity struct {
-	Name    string         `json:"name"`
-	Tenant  string         `json:"tenant"`
-	Role    string         `json:"role"`
-	Headers map[string]Str `json:"headers"`
-	Login   *Login         `json:"login"`
+	Name         string         `json:"name"`
+	Tenant       string         `json:"tenant"`
+	Role         string         `json:"role"`
+	Headers      map[string]Str `json:"headers"`
+	Login        *Login         `json:"login"`
+	BrowserLogin *BrowserLogin  `json:"browser_login"`
+}
+
+// BrowserLogin drives a real sign-in form in the browser: it types the user
+// name and password into the named fields and clicks the submit button.
+type BrowserLogin struct {
+	URL      string `json:"url"`
+	User     string `json:"user"`
+	UserAt   string `json:"user_selector"`
+	PassAt   string `json:"password_selector"`
+	PassEnv  string `json:"password_env"`
+	SubmitAt string `json:"submit_selector"`
 }
 
 type Login struct {

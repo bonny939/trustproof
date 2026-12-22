@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -57,12 +58,17 @@ type Evidence struct {
 	Excerpt  string `json:"response_excerpt,omitempty"`
 	TookMS   int64  `json:"took_ms"`
 	ReadBack string `json:"read_back,omitempty"`
+	Shot     string `json:"screenshot,omitempty"`
+	OnScreen bool   `json:"marker_on_screen,omitempty"`
 }
 
 type Options struct {
 	Writes     bool
 	Production bool
 	Log        func(string)
+	// Capture, when set, takes a screenshot proving a web finding. It returns
+	// the PNG and whether the record's marker was visible on the page.
+	Capture func(identity, door, url string, headers map[string]string, marker string) (png []byte, onScreen bool, err error)
 }
 
 type Run struct {
@@ -70,7 +76,8 @@ type Run struct {
 	Finished time.Time
 	Tests    []*Test
 	Requests int
-	Skipped  []string // operations not run, with the reason
+	Skipped  []string          // operations not run, with the reason
+	Shots    map[string][]byte // screenshot file name -> PNG bytes
 }
 
 type runner struct {
@@ -86,6 +93,8 @@ type runner struct {
 	dirty   bool
 	tainted map[string]bool
 }
+
+func urlEscape(s string) string { return url.PathEscape(s) }
 
 func key(d, op string, r *policy.Record) string {
 	if r == nil {
@@ -158,7 +167,53 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 		t.ID = fmt.Sprintf("T%04d", i+1)
 	}
 	run.Requests = x.c.Sent
+	if o.Capture != nil {
+		x.capture(run)
+	}
 	return run, nil
+}
+
+// capture takes a screenshot for each web-interface breach, as proof.
+func (x *runner) capture(run *Run) {
+	run.Shots = map[string][]byte{}
+	for _, t := range run.Tests {
+		if t.Door != "web" || t.Verdict != Violation {
+			continue
+		}
+		op := x.p.Op(t.Operation)
+		if op == nil || op.Web == nil {
+			continue
+		}
+		rec := recByName(x.p, t.Record)
+		path, err := policy.Fill(op.Web.Path, rec, urlEscape)
+		if err != nil {
+			continue
+		}
+		url := strings.TrimRight(x.p.Target.BaseURL, "/") + path
+		marker := ""
+		if rec != nil {
+			marker = rec.Canary
+		}
+		x.o.Log("Capturing screenshot: " + t.Operation + " as " + t.Identity)
+		png, onScreen, err := x.o.Capture(t.Identity, t.Door, url, x.c.AuthFor(t.Identity), marker)
+		if err != nil {
+			t.Evidence.ReadBack = "screenshot failed: " + err.Error()
+			continue
+		}
+		name := t.ID + ".png"
+		run.Shots[name] = png
+		t.Evidence.Shot = name
+		t.Evidence.OnScreen = onScreen
+	}
+}
+
+func recByName(p *policy.Policy, name string) *policy.Record {
+	for i := range p.Records {
+		if p.Records[i].Name == name {
+			return &p.Records[i]
+		}
+	}
+	return nil
 }
 
 func (x *runner) call(ctx context.Context, d string, id policy.Identity, op policy.Operation, r *policy.Record) (*door.Reply, error) {

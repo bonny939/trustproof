@@ -69,6 +69,10 @@ operations:
     acts_on: invoice
     kind: list
     http: { method: GET, path: /api/invoices/export }
+  - name: print invoice
+    acts_on: invoice
+    kind: read
+    web: { method: GET, path: "/invoices/{id}/print" }
   - name: view staff
     kind: read
     http: { method: GET, path: /api/staff }
@@ -94,6 +98,9 @@ permissions:
     to: [view invoice, list invoices]
     where: same-tenant
     hide: [margin]
+  - allow: [manager, clerk]
+    to: [print invoice]
+    where: same-tenant
   - allow: [manager]
     to: [view staff]
   # Two-person rule: nobody approves an invoice they created.

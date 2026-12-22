@@ -275,6 +275,16 @@ func (c *Client) Call(ctx context.Context, door string, id policy.Identity, op p
 	return rep, nil
 }
 
+// AuthFor returns the resolved request headers for an identity, including any
+// bearer token obtained at sign-in. Used by the screenshot step.
+func (c *Client) AuthFor(name string) map[string]string {
+	out := map[string]string{}
+	for k, v := range c.auth[name] {
+		out[k] = v
+	}
+	return out
+}
+
 // Reset calls the policy's reset endpoint.
 func (c *Client) Reset(ctx context.Context) error {
 	h := map[string]string{}

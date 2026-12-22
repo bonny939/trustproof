@@ -100,20 +100,22 @@ func disagree(tests []*engine.Test) []Disagreement {
 }
 
 type Finding struct {
-	ID        string   `json:"id"`
-	Severity  string   `json:"severity"`
-	Title     string   `json:"title"`
-	Door      string   `json:"door"`
-	Operation string   `json:"operation"`
-	Relation  string   `json:"relation"`
-	Breach    string   `json:"breach"`
-	Field     string   `json:"-"`
-	Who       []string `json:"who"`
-	What      string   `json:"what_happened"`
-	Fix       string   `json:"fix"`
-	Repro     string   `json:"reproduce,omitempty"`
-	Tests     []string `json:"tests"`
-	New       bool     `json:"new"`
+	ID         string   `json:"id"`
+	Severity   string   `json:"severity"`
+	Title      string   `json:"title"`
+	Door       string   `json:"door"`
+	Operation  string   `json:"operation"`
+	Relation   string   `json:"relation"`
+	Breach     string   `json:"breach"`
+	Field      string   `json:"-"`
+	Who        []string `json:"who"`
+	What       string   `json:"what_happened"`
+	Fix        string   `json:"fix"`
+	Repro      string   `json:"reproduce,omitempty"`
+	Screenshot string   `json:"screenshot,omitempty"`
+	OnScreen   bool     `json:"marker_on_screen,omitempty"`
+	Tests      []string `json:"tests"`
+	New        bool     `json:"new"`
 }
 
 var rank = map[string]int{"critical": 0, "high": 1, "medium": 2}
@@ -159,6 +161,9 @@ func Build(p *policy.Policy, run *engine.Run, base *Doc) *Doc {
 			f.Repro = repro(p, t)
 			by[k] = f
 			d.Findings = append(d.Findings, f)
+		}
+		if f.Screenshot == "" && t.Evidence != nil && t.Evidence.Shot != "" {
+			f.Screenshot, f.OnScreen = t.Evidence.Shot, t.Evidence.OnScreen
 		}
 		f.Tests = append(f.Tests, t.ID)
 		who := t.Identity
