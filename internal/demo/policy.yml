@@ -1,0 +1,103 @@
+# TrustProof policy for the demo invoicing service.
+# Rule of the file: whatever is not allowed below must be refused.
+version: 1
+app: Demo Invoices
+release: demo-1.0
+environment: local
+authorized_by: Demo user
+authorization: Built-in demo with invented data
+
+target:
+  base_url: http://127.0.0.1:8099
+  mcp_url: http://127.0.0.1:8099/mcp
+  requests_per_second: 500
+
+# Puts the test data back, so every write test starts from the same place.
+reset:
+  method: POST
+  path: /test/reset
+  headers: { X-Reset-Token: "${DEMO_RESET}" }
+
+identities:
+  - name: amina
+    tenant: baobab
+    role: manager
+    headers: { Authorization: "Bearer ${DEMO_AMINA}" }
+  - name: brian
+    tenant: baobab
+    role: clerk
+    headers: { Authorization: "Bearer ${DEMO_BRIAN}" }
+  - name: chebet
+    tenant: savanna
+    role: manager
+    headers: { Authorization: "Bearer ${DEMO_CHEBET}" }
+  - name: daudi
+    tenant: savanna
+    role: clerk
+    headers: { Authorization: "Bearer ${DEMO_DAUDI}" }
+
+# The canary is unique text saved inside the record. If someone who should not
+# see the record receives it, that is proof of a leak.
+records:
+  - name: baobab invoice
+    type: invoice
+    tenant: baobab
+    owner: amina
+    canary: MARKER-BAOBAB-5QX2
+    fields: { id: 1001 }
+  - name: savanna invoice
+    type: invoice
+    tenant: savanna
+    owner: chebet
+    canary: MARKER-SAVANNA-8KD7
+    fields: { id: 2001 }
+
+operations:
+  - name: view invoice
+    acts_on: invoice
+    kind: read
+    web: { method: GET, path: "/invoices/{id}" }
+    http: { method: GET, path: "/api/invoices/{id}" }
+    mcp:
+      tool: get_invoice
+      args: { invoice_id: "{id}" }
+  - name: list invoices
+    acts_on: invoice
+    kind: list
+    http: { method: GET, path: /api/invoices }
+  - name: export invoices
+    acts_on: invoice
+    kind: list
+    http: { method: GET, path: /api/invoices/export }
+  - name: view staff
+    kind: read
+    http: { method: GET, path: /api/staff }
+  - name: approve invoice
+    acts_on: invoice
+    kind: write
+    check: view invoice
+    http: { method: POST, path: "/api/invoices/{id}/approve" }
+  - name: edit note
+    acts_on: invoice
+    kind: write
+    check: view invoice
+    http:
+      method: PATCH
+      path: "/api/invoices/{id}/note"
+      body: { note: Changed by TrustProof }
+
+permissions:
+  - allow: [manager]
+    to: [view invoice, list invoices, export invoices, edit note]
+    where: same-tenant
+  - allow: [clerk]
+    to: [view invoice, list invoices]
+    where: same-tenant
+    hide: [margin]
+  - allow: [manager]
+    to: [view staff]
+  # Two-person rule: nobody approves an invoice they created.
+  - allow: [manager, clerk]
+    to: [approve invoice]
+    where: same-tenant
+    except: own

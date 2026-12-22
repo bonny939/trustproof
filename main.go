@@ -1,0 +1,328 @@
+// TrustProof checks that an application enforces its own permission rules,
+// through its API and through the tools it offers to AI agents.
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+
+	"trustproof/internal/demo"
+	"trustproof/internal/engine"
+	"trustproof/internal/importer"
+	"trustproof/internal/policy"
+	"trustproof/internal/report"
+)
+
+const usage = `TrustProof proves who can and cannot get at what in your application.
+
+  trustproof demo                       try it on a built-in app with planted flaws
+  trustproof init --laravel routes.json draft a policy from: php artisan route:list --json
+  trustproof init --openapi api.json    draft a policy from an OpenAPI file
+  trustproof run --policy policy.yml    run the tests and write the report
+  trustproof keygen                     create a key to sign reports with
+  trustproof verify FOLDER --pub KEY    check that a report was not edited
+
+Exit codes: 0 all rules held, 1 a way past the rules was found,
+2 the tool could not run, 3 no bypass found but the proof is incomplete.
+Add -h after a command to see its options. Only test systems you own or have
+written permission to test.
+`
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	code, err := dispatch(ctx, os.Args[1:])
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			os.Exit(0)
+		}
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		os.Exit(2)
+	}
+	os.Exit(code)
+}
+
+func dispatch(ctx context.Context, args []string) (int, error) {
+	if len(args) == 0 {
+		fmt.Print(usage)
+		return 0, nil
+	}
+	switch args[0] {
+	case "run":
+		return run(ctx, args[1:])
+	case "demo":
+		return runDemo(ctx, args[1:])
+	case "init":
+		return 0, initPolicy(args[1:])
+	case "keygen":
+		return 0, keygen(args[1:])
+	case "verify":
+		return 0, verify(args[1:])
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+		return 0, nil
+	}
+	return 0, fmt.Errorf("unknown command %q. Run trustproof help", args[0])
+}
+
+func run(ctx context.Context, args []string) (int, error) {
+	f := flag.NewFlagSet("run", flag.ContinueOnError)
+	path := f.String("policy", "trustproof.yml", "policy file")
+	out := f.String("out", "trustproof-report", "folder for the report")
+	writes := f.Bool("allow-writes", false, "also test operations that change data")
+	prod := f.Bool("allow-production", false, "allow read-only tests against production")
+	release := f.String("release", "", "version or commit being tested, shown in the report")
+	plan := f.Bool("plan", false, "show what would be tested without sending anything")
+	key := f.String("key", "", "sign the report with this key file")
+	base := f.String("baseline", "", "evidence.json from an earlier run; only new findings fail")
+	if err := f.Parse(args); err != nil {
+		return 2, err
+	}
+	p, err := policy.Load(*path)
+	if err != nil {
+		return 2, err
+	}
+	if *release != "" {
+		p.Release = *release
+	}
+	if *plan {
+		showPlan(p, *writes)
+		return 0, nil
+	}
+	return execute(ctx, p, *out, *key, *base, engine.Options{Writes: *writes, Production: *prod})
+}
+
+func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath string, o engine.Options) (int, error) {
+	// Problems with the key or baseline should surface before the tests run.
+	var key ed25519.PrivateKey
+	var base *report.Doc
+	var err error
+	if keyPath != "" {
+		if key, err = report.ReadKey(keyPath); err != nil {
+			return 2, err
+		}
+	}
+	if basePath != "" {
+		if base, err = report.ReadDoc(basePath); err != nil {
+			return 2, err
+		}
+	}
+	o.Log = func(s string) { fmt.Println("  " + s) }
+	fmt.Printf("Testing %s at %s\n", p.App, p.Target.BaseURL)
+	r, err := engine.Execute(ctx, p, o)
+	if err != nil {
+		return 2, err
+	}
+	d := report.Build(p, r, base)
+	if err := report.Write(out, d, p, r, key); err != nil {
+		return 2, err
+	}
+	fmt.Printf("\n%d tests, %d requests. Held %d, worked %d, got through %d, not settled %d.\n", len(d.Tests), d.Requests,
+		d.Counts["held"], d.Counts["worked"], d.Counts["violation"], d.Counts["suspected"]+d.Counts["broken"]+d.Counts["inconclusive"])
+	for _, x := range d.Findings {
+		tag := ""
+		if d.Compared && x.New {
+			tag = " (new)"
+		}
+		fmt.Printf("  %-8s %s%s\n", strings.ToUpper(x.Severity), x.Title, tag)
+	}
+	for _, x := range d.Fixed {
+		fmt.Printf("  FIXED    %s\n", x.Title)
+	}
+	for _, x := range d.Untested {
+		fmt.Printf("  UNPROVEN %s\n", x.Title)
+	}
+	fmt.Printf("\nReport: %s\nProof of concept: %s\n", filepath.Join(out, report.HTMLFile), filepath.Join(out, report.ReproduceFile))
+	switch {
+	case d.NewFindings() > 0:
+		return 1, nil
+	case d.Result == "incomplete" || len(d.Untested) > 0:
+		fmt.Println("No new bypass was found, but some tests did not settle. See the report.")
+		return 3, nil
+	}
+	return 0, nil
+}
+
+func showPlan(p *policy.Policy, writes bool) {
+	refuse, allow := 0, 0
+	fmt.Printf("%s at %s, %s\n\n", p.App, p.Target.BaseURL, p.Environment)
+	for _, op := range p.Operations {
+		note := ""
+		if op.Kind == "write" && !writes {
+			note = " (skipped unless --allow-writes is given)"
+		}
+		fmt.Printf("%s%s\n", op.Name, note)
+		for _, r := range p.Of(op) {
+			var yes, no []string
+			for _, id := range p.People() {
+				if ok, hide := p.Decide(id, op.Name, r); ok {
+					n := id.Name
+					if len(hide) > 0 {
+						n += " without " + strings.Join(hide, ", ")
+					}
+					yes = append(yes, n)
+				} else {
+					no = append(no, id.Name)
+				}
+			}
+			name := "no record"
+			if r != nil {
+				name = r.Name
+			}
+			doors := len(op.Doors())
+			if note == "" {
+				allow, refuse = allow+len(yes)*doors, refuse+len(no)*doors
+			}
+			fmt.Printf("  %-24s allow: %s\n  %-24s refuse: %s\n", name, orNone(yes), "", orNone(no))
+		}
+	}
+	fmt.Printf("\n%d checks that must be refused, up to %d that must be allowed. Nothing was sent.\n", refuse, allow)
+}
+
+func orNone(l []string) string {
+	if len(l) == 0 {
+		return "nobody"
+	}
+	return strings.Join(l, "; ")
+}
+
+func runDemo(ctx context.Context, args []string) (int, error) {
+	f := flag.NewFlagSet("demo", flag.ContinueOnError)
+	fixed := f.Bool("fixed", false, "use the corrected version of the demo app")
+	serve := f.Bool("serve", false, "keep the demo app running instead of testing it")
+	out := f.String("out", "trustproof-demo", "folder for the report")
+	key := f.String("key", "", "sign the report with this key file")
+	base := f.String("baseline", "", "evidence.json from an earlier demo run")
+	if err := f.Parse(args); err != nil {
+		return 2, err
+	}
+	app := demo.New(*fixed)
+	addr := "127.0.0.1:0"
+	if *serve {
+		addr = "127.0.0.1:8099"
+	}
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return 2, err
+	}
+	srv := &http.Server{Handler: app.Handler()}
+	go srv.Serve(l)
+	defer srv.Close()
+	if *serve {
+		if err := os.MkdirAll(*out, 0o755); err != nil {
+			return 2, err
+		}
+		pol := filepath.Join(*out, "policy.yml")
+		if err := os.WriteFile(pol, demo.PolicyYAML, 0o644); err != nil {
+			return 2, err
+		}
+		fmt.Printf("Demo app running at http://%s. Press Ctrl+C to stop.\nPolicy written to %s\n\nSet these in another terminal first:\n", addr, pol)
+		for _, n := range []string{"DEMO_AMINA", "DEMO_BRIAN", "DEMO_CHEBET", "DEMO_DAUDI", "DEMO_RESET"} {
+			fmt.Printf("  %s=%s\n", n, demo.Tokens[n])
+		}
+		<-ctx.Done()
+		return 0, nil
+	}
+	for n, v := range demo.Tokens {
+		os.Setenv(n, v)
+	}
+	p, err := policy.Parse(demo.PolicyYAML)
+	if err != nil {
+		return 2, err
+	}
+	p.Target.BaseURL = "http://" + l.Addr().String()
+	p.Target.MCPURL = p.Target.BaseURL + "/mcp"
+	return execute(ctx, p, *out, *key, *base, engine.Options{Writes: true})
+}
+
+func initPolicy(args []string) error {
+	f := flag.NewFlagSet("init", flag.ContinueOnError)
+	laravel := f.String("laravel", "", "output of php artisan route:list --json")
+	openapi := f.String("openapi", "", "OpenAPI 3 file")
+	out := f.String("out", "trustproof.yml", "policy file to create")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if (*laravel == "") == (*openapi == "") {
+		return errors.New("give either --laravel or --openapi")
+	}
+	src, err := os.ReadFile(*laravel + *openapi)
+	if err != nil {
+		return err
+	}
+	read := importer.Laravel
+	if *openapi != "" {
+		read = importer.OpenAPI
+	}
+	text, err := read(src)
+	if err != nil {
+		return err
+	}
+	w, err := os.OpenFile(*out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer w.Close()
+	if _, err := w.WriteString(text); err != nil {
+		return err
+	}
+	fmt.Printf("Wrote %s. Open it and finish the lines marked TODO.\n", *out)
+	return nil
+}
+
+func keygen(args []string) error {
+	f := flag.NewFlagSet("keygen", flag.ContinueOnError)
+	out := f.String("out", "trustproof", "name for the key files")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	pub, err := report.NewKey(*out)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Created %s.key (keep it secret) and %s.pub (share it).\nFingerprint: %s\n", *out, *out, report.Fingerprint(pub))
+	return nil
+}
+
+func verify(args []string) error {
+	dir := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		dir, args = args[0], args[1:]
+	}
+	f := flag.NewFlagSet("verify", flag.ContinueOnError)
+	pubPath := f.String("pub", "", "public key of the signer you trust")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if dir == "" {
+		dir = f.Arg(0)
+	}
+	if dir == "" {
+		return errors.New("name the report folder to check")
+	}
+	var trusted ed25519.PublicKey
+	var err error
+	if *pubPath != "" {
+		if trusted, err = report.ReadPublic(*pubPath); err != nil {
+			return err
+		}
+	}
+	s, pub, err := report.Verify(dir, trusted)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("The report has not been changed since it was signed on %s.\nSigner: %s\n", s.SignedAt, report.Fingerprint(pub))
+	if trusted == nil {
+		fmt.Println("The signer is not confirmed. Compare the fingerprint with one you got from them directly, or pass --pub.")
+	}
+	return nil
+}

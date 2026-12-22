@@ -1,0 +1,139 @@
+# TrustProof (working name)
+
+TrustProof checks that an application really enforces its own permission rules. You write down who may do what. It then tries everything as every user, through the web pages, the API and the tools the application offers to AI agents (MCP), and writes a signed report that can be handed to a customer or an auditor.
+
+One program, no installation, no third-party libraries.
+
+## Try it in one minute (Windows)
+
+```
+trustproof.exe demo
+```
+
+This starts a small invoicing app with five planted flaws, tests it, and writes `trustproof-demo\report.html`. Then test the corrected version against that result:
+
+```
+trustproof.exe demo --fixed --out fixed --baseline trustproof-demo\evidence.json
+```
+
+## Test a Laravel app
+
+1. Draft a policy from your routes:
+
+   ```
+   php artisan route:list --json > routes.json
+   trustproof.exe init --laravel routes.json
+   ```
+
+   PowerShell 5 saves that file in a format other programs cannot read. Use Command Prompt for the first line.
+
+2. Open `trustproof.yml` and finish the lines marked TODO. You need two test users per role in two tenants, and one record per tenant with its canary text saved inside it (in a note or description field, for example). Use a staging copy, never real customer data.
+
+3. See what will be tested. Nothing is sent:
+
+   ```
+   trustproof.exe run --plan
+   ```
+
+4. Put each token in the environment variable named in the policy, then run:
+
+   ```
+   trustproof.exe run
+   trustproof.exe run --allow-writes
+   ```
+
+   The second form also tests operations that change data.
+
+For any other framework, use `init --openapi api.json`.
+
+## The policy
+
+`internal/demo/policy.yml` is a complete example. The main rule: whatever is not allowed under `permissions` must be refused.
+
+| Setting | Meaning |
+| --- | --- |
+| `where` | `same-tenant` (default), `own` or `any` |
+| `except: own` | Two-person rule: not on a record the user created |
+| `hide` | Fields this role must never receive |
+| `check` | The read operation used to see whether a change landed |
+| `web`, `http`, `mcp` | The ways in: a web page, the API, an agent tool. List the same operation under several and the report shows where they disagree |
+| `release` | Version being tested. Can also be given as `--release` |
+| `reset` | A call that puts test data back. Strongly recommended for write tests |
+| `refused_status` | Extra status codes that count as a refusal in your app |
+
+## What the results mean
+
+| Result | Meaning |
+| --- | --- |
+| Held | Had to be refused and was, and a permitted user could do the same thing the same way |
+| Worked | Had to be allowed and was |
+| Violation | Someone got through, shown by the private marker or by a changed record |
+| Suspected | Looks wrong, a person should decide |
+| Broken | Your policy allows it, but the app refused |
+| Inconclusive | Nothing proven either way. Never counted as a pass |
+
+Exit codes: 0 all rules held, 1 a new way past the rules, 2 could not run, 3 proof incomplete.
+
+## Proof of concept for each finding
+
+Every run writes `reproduce.sh` into the report folder. It is a standalone script that replays each confirmed finding and reports, one by one, whether it still happens. It needs only `curl`, and `jq` when an identity signs in. It reads credentials from the same environment variables the policy uses, so no secret is written into it.
+
+```
+bash trustproof-report/reproduce.sh
+```
+
+Point it at another environment, for example to confirm a fix on staging:
+
+```
+TP_BASE=https://staging.example.com bash trustproof-report/reproduce.sh
+```
+
+It exits 0 when nothing reproduces and 1 when something still does, so it also works as a retest in a pipeline. This is the artifact to hand a developer: they run it and watch the bypass happen, or watch it stop after the fix.
+
+## Signed reports
+
+```
+trustproof.exe keygen --out mycompany
+trustproof.exe run --key mycompany.key
+trustproof.exe verify trustproof-report --pub mycompany.pub
+```
+
+Keep the `.key` file secret and out of Git. Share the `.pub` file. The signature shows that nobody edited the report. It does not prove that the signer is independent.
+
+## Run it on every release (GitHub Actions)
+
+```yaml
+- run: ./trustproof run --policy trustproof.yml --allow-writes --release ${{ github.sha }}
+  env:
+    ADMIN_A_TOKEN: ${{ secrets.ADMIN_A_TOKEN }}
+- uses: github/codeql-action/upload-sarif@v4
+  if: always()
+  with: { sarif_file: trustproof-report/results.sarif }
+```
+
+## Built-in limits
+
+- It only contacts the addresses in the policy and never follows redirects.
+- It will not touch production unless told to, and never runs write tests there.
+- Write tests are off unless you pass `--allow-writes`.
+- Credentials are removed from every file it writes. Record content is not, so use invented data.
+
+## What it does not do yet
+
+- Creating a record inside another tenant is only partly covered: it reports "suspected", because there is no record to read back.
+- Lists are checked on the first page only. If a record is not there, the result is "inconclusive".
+- Markers inside PDF, Excel or zip downloads are not found.
+- Sign-in works with a token or fixed headers. Cookie sessions need the cookie pasted into a header, and CSRF tokens are not fetched.
+- The reproduction script covers the findings only, not every test. For the full retest, run `trustproof run` again.
+- On web pages it searches for the marker and for hidden values it knows from the API. It does not click through pages or run scripts.
+- Agent tools are tested over HTTP. Tools that need `x-mcp-header` parameters are not supported.
+- It is not a full penetration test and does not test prompt injection.
+
+## Build and test
+
+Needs Go 1.23 or newer.
+
+```
+go test ./...
+go build -o trustproof.exe .
+```

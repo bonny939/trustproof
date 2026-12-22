@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Permission test report: {{.App}}</title>
+<style>
+:root{color-scheme:light;--ink:#17212b;--soft:#55626f;--line:#d5dce2;--wash:#f4f6f8;--bad:#a5201d;--badbg:#fbe9e7;--warn:#7a5200;--warnbg:#fdf1d6;--ok:#1c6144;--okbg:#e5f3ec;--link:#1d4f91}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:40px 24px 64px}
+p{margin:0 0 12px;text-align:justify;hyphens:auto}
+h1{font-size:34px;line-height:1.2;margin:4px 0 14px;font-weight:650;text-wrap:balance}
+h2{font-size:22px;margin:44px 0 12px;font-weight:650}
+h3{font-size:17px;margin:0;font-weight:650;line-height:1.35}
+.app{color:var(--soft);margin:0;text-align:left}
+.lead{max-width:760px;font-size:17px}
+.failed h1{color:var(--bad)}.passed h1{color:var(--ok)}.incomplete h1{color:var(--warn)}
+dl.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px 28px;margin:26px 0 0;padding:18px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+dl.facts dt{color:var(--soft);font-size:13px}dl.facts dd{margin:0;overflow-wrap:anywhere}
+.finding{padding:20px 0 22px;border-top:1px solid var(--line);break-inside:avoid-page}
+.finding header{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
+.tag{font-size:13px;font-weight:600;padding:2px 9px;border-radius:4px;white-space:nowrap}
+.critical,.violation{background:var(--badbg);color:var(--bad)}
+.critical{background:var(--bad);color:#fff}
+.high{background:var(--badbg);color:var(--bad)}
+.medium,.suspected,.broken,.inconclusive{background:var(--warnbg);color:var(--warn)}
+.held{background:var(--okbg);color:var(--ok)}.worked{background:var(--wash);color:var(--soft)}
+.id{color:var(--soft);font-size:13px}
+.pair{display:grid;grid-template-columns:140px 1fr;gap:4px 16px;margin:0}
+.pair dt{color:var(--soft)}.pair dd{margin:0 0 6px;min-width:0}
+pre{background:var(--wash);border-radius:6px;padding:12px 14px;margin:0;font:13px/1.5 Consolas,"Cascadia Mono",Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+thead th{font-weight:600;color:var(--soft);font-size:13px}
+.grid td{padding:5px 4px}.grid th[scope=row]{font-weight:600;min-width:150px}
+.grid td span{display:block;padding:5px 8px;border-radius:4px;font-size:13px;white-space:nowrap}
+.grid td.none span{background:none}
+summary{cursor:pointer;color:var(--link)}summary:focus-visible{outline:2px solid var(--link);outline-offset:3px}
+ul{padding-left:20px;margin:0 0 12px}li{margin-bottom:6px;text-align:justify}
+@media(max-width:600px){.pair{grid-template-columns:1fr}.pair dd{margin-bottom:12px}h1{font-size:27px}p,li{text-align:left}}
+@media print{main{max-width:none;padding:0}body{font-size:11pt}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}.grid td span{white-space:normal;padding:3px 4px;font-size:8.5pt}.grid{font-size:9pt}details>*{display:block}}
+</style>
+</head>
+<body>
+<main>
+<div class="{{.Result}}">
+<p class="app">Permission test report for {{.App}}</p>
+<h1>{{.Headline}}</h1>
+<p class="lead">{{.Summary}}</p>
+</div>
+<dl class="facts">
+<div><dt>Finished</dt><dd>{{.Date}}</dd></div>
+<div><dt>Version tested</dt><dd>{{with .Release}}{{.}}{{else}}Not recorded{{end}}</dd></div>
+<div><dt>Environment</dt><dd>{{upper .Environment}}, {{.BaseURL}}</dd></div>
+<div><dt>Refusals proven</dt><dd>{{.Proven}} of {{.MustHold}}</dd></div>
+<div><dt>Tests and requests</dt><dd>{{len .Tests}} tests, {{.Requests}} requests</dd></div>
+<div><dt>Test authorized by</dt><dd>{{.AuthorizedBy}}{{with .Authorization}}, {{.}}{{end}}</dd></div>
+<div><dt>Signed with key</dt><dd>{{with .Finger}}{{.}}{{else}}Not signed{{end}}</dd></div>
+</dl>
+
+{{if .Compared}}<h2>Since the last report</h2>
+<ul>
+{{range .Findings}}{{if .New}}<li><strong>New:</strong> {{.Title}}</li>{{end}}{{end}}
+{{range .Findings}}{{if not .New}}<li><strong>Still open:</strong> {{.Title}}</li>{{end}}{{end}}
+{{range .Fixed}}<li><strong>Fixed and tested again:</strong> {{.Title}}</li>{{end}}
+{{range .Untested}}<li><strong>Not seen this time, but not proven fixed:</strong> {{.Title}}</li>{{end}}
+</ul>{{end}}
+
+{{if .Disagreements}}<h2>Where the entry points disagree</h2>
+<p>The same rule gave a different result depending on the way in. This usually means the check sits in one entry point and not in the application itself.</p>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Operation</th><th scope="col">Rule holds through</th><th scope="col">Rule fails through</th><th scope="col">For these users</th></tr></thead>
+<tbody>{{range .Disagreements}}<tr><td>{{upper .Operation}}</td><td><span class="tag held">{{join .Holds ", "}}</span></td><td><span class="tag violation">{{join .Fails ", "}}</span></td><td>{{join .Who ", "}}</td></tr>{{end}}</tbody>
+</table></div>{{end}}
+
+{{if .Findings}}<h2>Findings</h2>
+{{range .Findings}}{{$t := index $.First (index .Tests 0)}}<section class="finding">
+<header><span class="tag {{.Severity}}">{{upper .Severity}}</span><h3>{{upper .Title}}</h3><span class="id">{{.ID}}</span></header>
+<dl class="pair">
+<dt>Who got in</dt><dd>{{join .Who "; "}}</dd>
+<dt>What happened</dt><dd>{{upper .What}}.</dd>
+<dt>How to fix it</dt><dd>{{.Fix}}</dd>
+{{with $t.Evidence}}{{with .Excerpt}}<dt>Answer received</dt><dd><pre>{{.}}</pre></dd>{{end}}{{end}}
+{{with .Repro}}<dt>Repeat it</dt><dd><details><summary>Show the command</summary><pre>{{.}}</pre></details></dd>{{end}}
+</dl>
+</section>{{end}}{{end}}
+
+<h2>What each kind of user could do</h2>
+<p>Each cell shows the most serious result for that kind of user. Refused means the request was turned down and a permitted user could make the same request, so the refusal is real.</p>
+<div class="scroll"><table class="grid">
+<thead><tr><th scope="col">Operation</th>{{range .Columns}}<th scope="col">{{upper .}}</th>{{end}}</tr></thead>
+<tbody>{{range .Rows}}<tr><th scope="row">{{upper .Operation}}<br><span class="id">{{.Door}}</span></th>{{range .Cells}}<td class="{{if eq .Class "none"}}none{{end}}"><span class="{{.Class}}">{{.Label}}</span></td>{{end}}</tr>{{end}}</tbody>
+</table></div>
+
+{{if or .Open .Skipped}}<h2>Not settled</h2>
+<p>These are not counted as passes. Each needs a person to look, or a change to the test setup.</p>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Test</th><th scope="col">Operation</th><th scope="col">User</th><th scope="col">Record</th><th scope="col">Why</th></tr></thead>
+<tbody>{{range .Open}}<tr><td>{{.ID}}</td><td>{{.Operation}}, {{door .Door}}</td><td>{{.Identity}}</td><td>{{.Record}}</td><td>{{upper .Reason}}.</td></tr>{{end}}
+{{range .Skipped}}<tr><td>Not run</td><td colspan="4">{{upper .}}.</td></tr>{{end}}</tbody>
+</table></div>{{end}}
+
+<h2>How this was tested</h2>
+<ul>
+<li>The application's owner wrote down who may do what. Everything not on that list was expected to be refused.</li>
+<li>Each test record holds a private marker. If the marker reaches someone who should not see the record, that is recorded as a breach, whatever status code came with it.</li>
+<li>For changes, the record was read before and after the attempt. A change that landed is a breach even if the answer said it was refused.</li>
+<li>A refusal is counted only when a permitted user could do the same thing the same way.</li>
+</ul>
+<h2>What this report does not cover</h2>
+<ul>
+<li>It covers only the {{len .Rows}} operation and entry point pairs in the table above, using the test accounts and records listed in the policy.</li>
+<li>It is not a full penetration test. It does not look for injection, weak passwords, server settings, outdated libraries or prompt injection.</li>
+<li>It describes one version of the application on one date. Later releases need a new run.</li>
+<li>The signature shows who signed the report and that it has not been edited since. It does not by itself show that the signer is independent of the application's owner.</li>
+</ul>
+<h2>All tests</h2>
+<details><summary>Show all {{len .Tests}} tests</summary>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Test</th><th scope="col">Operation</th><th scope="col">User</th><th scope="col">Record</th><th scope="col">Expected</th><th scope="col">Result</th><th scope="col">Status</th></tr></thead>
+<tbody>{{range .Tests}}<tr><td>{{.ID}}</td><td>{{.Operation}}, {{door .Door}}</td><td>{{.Identity}}</td><td>{{.Record}}</td><td>{{upper .Expected}}</td><td><span class="tag {{.Verdict}}">{{upper (print .Verdict)}}</span></td><td>{{with .Evidence}}{{if .Status}}{{.Status}}{{end}}{{end}}</td></tr>{{end}}</tbody>
+</table></div></details>
+<p class="id" style="margin-top:32px;text-align:left;overflow-wrap:anywhere">Policy file SHA-256: {{.PolicySHA256}}</p>
+</main>
+</body>
+</html>

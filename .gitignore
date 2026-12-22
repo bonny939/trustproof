@@ -1,0 +1,12 @@
+# Build output
+/trustproof
+/trustproof.exe
+*.exe
+
+# Signing keys (never commit these)
+*.key
+*.pub
+
+# Report folders written by runs
+trustproof-report/
+trustproof-demo/

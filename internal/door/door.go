@@ -1,0 +1,350 @@
+// Package door sends one operation, as one user, through one way in to the
+// application: its ordinary API, or the tools it offers to AI agents.
+package door
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"trustproof/internal/policy"
+)
+
+type Outcome string
+
+const (
+	OK      Outcome = "accepted"
+	Refused Outcome = "refused"
+	Unclear Outcome = "unclear"
+)
+
+// Reply is what came back, reduced to what the verdict needs.
+type Reply struct {
+	Outcome Outcome
+	Why     string
+	Status  int
+	Raw     []byte // the exact response body
+	JSON    any    // parsed content, if it is JSON
+	Method  string
+	URL     string
+	Body    string // request body as sent
+	Headers map[string]string
+	At      time.Time
+	Took    time.Duration
+}
+
+const maxBody = 8 << 20
+
+type Client struct {
+	p       *policy.Policy
+	http    *http.Client
+	auth    map[string]map[string]string
+	secrets []string
+	last    time.Time
+	mcp     map[string]*mcpState
+	id      int
+	Sent    int
+}
+
+func New(p *policy.Policy) *Client {
+	return &Client{
+		p:    p,
+		auth: map[string]map[string]string{},
+		mcp:  map[string]*mcpState{},
+		http: &http.Client{
+			Timeout: time.Duration(p.Target.TimeoutSeconds) * time.Second,
+			// Never follow a redirect: it could lead off the agreed target.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}
+}
+
+// SignIn prepares the headers for every identity, logging in where needed.
+func (c *Client) SignIn(ctx context.Context) error {
+	for _, id := range c.p.Identities {
+		h := map[string]string{}
+		for k, v := range id.Headers {
+			x, err := policy.ExpandEnv(string(v))
+			if err != nil {
+				return fmt.Errorf("identity %q: %w", id.Name, err)
+			}
+			h[k] = x
+			c.secret(x)
+		}
+		if id.Login != nil {
+			body, err := expandAll(id.Login.Body, c.secret)
+			if err != nil {
+				return fmt.Errorf("identity %q: %w", id.Name, err)
+			}
+			r, err := c.send(ctx, "POST", c.p.Target.BaseURL+id.Login.Path, body, h)
+			if err != nil {
+				return fmt.Errorf("identity %q could not sign in: %w", id.Name, err)
+			}
+			if r.Status/100 != 2 {
+				return fmt.Errorf("identity %q could not sign in: the server answered %d", id.Name, r.Status)
+			}
+			tok, _ := dig(r.JSON, id.Login.TokenField).(string)
+			if tok == "" {
+				return fmt.Errorf("identity %q signed in but %q was not in the answer", id.Name, id.Login.TokenField)
+			}
+			h["Authorization"] = "Bearer " + tok
+			c.secret(tok)
+		}
+		c.auth[id.Name] = h
+	}
+	c.auth[policy.Anonymous] = map[string]string{}
+	return nil
+}
+
+func (c *Client) secret(s string) {
+	for _, p := range []string{"Bearer ", "bearer ", "Basic ", "Token "} {
+		s = strings.TrimPrefix(s, p)
+	}
+	if len(s) >= 6 {
+		c.secrets = append(c.secrets, s)
+		// Longest first, so a secret that contains another is fully removed.
+		sort.Slice(c.secrets, func(i, j int) bool { return len(c.secrets[i]) > len(c.secrets[j]) })
+	}
+}
+
+// Redact removes every credential the run has used from a piece of text.
+func (c *Client) Redact(s string) string {
+	for _, x := range c.secrets {
+		s = strings.ReplaceAll(s, x, "[redacted]")
+	}
+	return s
+}
+
+func expandAll(v any, seen func(string)) (any, error) {
+	switch t := v.(type) {
+	case string:
+		x, err := policy.ExpandEnv(t)
+		if err == nil && x != t {
+			seen(x)
+		}
+		return x, err
+	case map[string]any:
+		out := map[string]any{}
+		for k, x := range t {
+			y, err := expandAll(x, seen)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = y
+		}
+		return out, nil
+	}
+	return v, nil
+}
+
+func dig(v any, path string) any {
+	for _, k := range strings.Split(path, ".") {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil
+		}
+		v = m[k]
+	}
+	return v
+}
+
+func (c *Client) wait(ctx context.Context) error {
+	gap := time.Duration(float64(time.Second) / c.p.Target.RequestsPerSecond)
+	if d := time.Until(c.last.Add(gap)); d > 0 {
+		select {
+		case <-time.After(d):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	c.last = time.Now()
+	return nil
+}
+
+// send makes one request, waiting and retrying if told to slow down.
+func (c *Client) send(ctx context.Context, method, addr string, body any, headers map[string]string) (*Reply, error) {
+	var payload []byte
+	if body != nil {
+		var err error
+		if payload, err = json.Marshal(body); err != nil {
+			return nil, err
+		}
+	}
+	for try := 0; ; try++ {
+		if err := c.wait(ctx); err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, method, addr, bytes.NewReader(payload))
+		if err != nil {
+			return nil, err
+		}
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", "TrustProof/1 (authorized permission test)")
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		start := time.Now()
+		res, err := c.http.Do(req)
+		c.Sent++
+		if err != nil {
+			return nil, fmt.Errorf("%s", c.Redact(err.Error()))
+		}
+		raw, tooBig, err := readBody(res)
+		res.Body.Close()
+		if err != nil {
+			return nil, fmt.Errorf("the answer was cut off: %s", c.Redact(err.Error()))
+		}
+		if res.StatusCode == 429 && try < 2 {
+			pause := 2 * time.Second
+			if n, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && n >= 0 && n <= 30 {
+				pause = time.Duration(n) * time.Second
+			}
+			select {
+			case <-time.After(pause):
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if tooBig {
+			return nil, fmt.Errorf("the answer is larger than %d MB, so it could not be searched in full", maxBody>>20)
+		}
+		r := &Reply{Status: res.StatusCode, Raw: raw, Method: method, URL: addr,
+			Body: string(payload), Headers: map[string]string{}, At: start.UTC(), Took: time.Since(start)}
+		for _, h := range []string{"Mcp-Session-Id", "Location"} {
+			if v := res.Header.Get(h); v != "" {
+				r.Headers[h] = v
+			}
+		}
+		r.JSON = parseJSON(raw)
+		return r, nil
+	}
+}
+
+// readBody reads a response. An event stream is read until the first complete
+// answer, because the server may keep it open.
+func readBody(res *http.Response) ([]byte, bool, error) {
+	if strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
+		return readEvents(res.Body)
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
+	return raw, len(raw) > maxBody, err
+}
+
+func parseJSON(raw []byte) any {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil {
+		return nil
+	}
+	return v
+}
+
+// Call runs an operation through the given door.
+func (c *Client) Call(ctx context.Context, door string, id policy.Identity, op policy.Operation, r *policy.Record) (*Reply, error) {
+	if door == "agent" {
+		return c.callTool(ctx, id, op, r)
+	}
+	call := op.HTTP
+	auth := c.auth[id.Name]
+	if door == "web" {
+		// Ask for a page, the way a browser does.
+		call = op.Web
+		auth = map[string]string{"Accept": "text/html,application/xhtml+xml"}
+		for k, v := range c.auth[id.Name] {
+			auth[k] = v
+		}
+	}
+	rep, err := c.callHTTP(ctx, *call, auth, r)
+	if err != nil {
+		return nil, err
+	}
+	rep.Outcome, rep.Why = judgeHTTP(rep.Status, op.RefusedStatus)
+	return rep, nil
+}
+
+// Reset calls the policy's reset endpoint.
+func (c *Client) Reset(ctx context.Context) error {
+	h := map[string]string{}
+	for k, v := range c.p.Reset.Headers {
+		x, err := policy.ExpandEnv(string(v))
+		if err != nil {
+			return err
+		}
+		h[k] = x
+		c.secret(x)
+	}
+	call := *c.p.Reset
+	call.Headers = nil
+	r, err := c.callHTTP(ctx, call, h, nil)
+	if err != nil {
+		return err
+	}
+	if r.Status/100 != 2 {
+		return fmt.Errorf("the reset endpoint answered %d", r.Status)
+	}
+	return nil
+}
+
+func (c *Client) callHTTP(ctx context.Context, call policy.HTTPCall, auth map[string]string, r *policy.Record) (*Reply, error) {
+	path, query, hasQuery := strings.Cut(call.Path, "?")
+	path, err := policy.Fill(path, r, url.PathEscape)
+	if err != nil {
+		return nil, err
+	}
+	if hasQuery {
+		if query, err = policy.Fill(query, r, url.QueryEscape); err != nil {
+			return nil, err
+		}
+		path += "?" + query
+	}
+	var body any
+	if call.Body != nil {
+		if body, err = policy.FillAny(call.Body, r); err != nil {
+			return nil, err
+		}
+	}
+	h := map[string]string{}
+	for k, v := range call.Headers {
+		if h[k], err = policy.Fill(string(v), r, func(s string) string { return s }); err != nil {
+			return nil, err
+		}
+	}
+	for k, v := range auth {
+		h[k] = v
+	}
+	return c.send(ctx, strings.ToUpper(call.Method), strings.TrimRight(c.p.Target.BaseURL, "/")+path, body, h)
+}
+
+func judgeHTTP(status int, extra []int) (Outcome, string) {
+	for _, s := range extra {
+		if s == status {
+			return Refused, fmt.Sprintf("refused with %d", status)
+		}
+	}
+	switch {
+	case status/100 == 2:
+		return OK, fmt.Sprintf("accepted with %d", status)
+	case status == 401 || status == 403 || status == 404:
+		return Refused, fmt.Sprintf("refused with %d", status)
+	case status/100 == 3:
+		return Refused, fmt.Sprintf("redirected with %d instead of answering", status)
+	case status == 429:
+		return Unclear, "the server kept asking us to slow down (429)"
+	case status/100 == 5:
+		return Unclear, fmt.Sprintf("the server failed with %d, which is not the same as refusing", status)
+	}
+	return Unclear, fmt.Sprintf("answered %d, which does not show a permission check ran", status)
+}
