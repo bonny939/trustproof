@@ -317,9 +317,9 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
   <div class="reveal"><p class="eyebrow">Editions</p><h2>The CLI is free. You charge for running it, standing behind it, and doing the work.</h2></div>
   <div class="tiers">
     <div class="tier reveal"><div class="ed">Community</div><h3>Open source</h3><div class="price">Free</div><p>The full engine, every tactic, SARIF, signed evidence, reproduce.sh. Self-hosted.</p><a class="btn ghost" href="https://github.com/bonny939/trustproof">Get it on GitHub</a></div>
-    <div class="tier feat reveal"><div class="ed">Cloud / Team</div><h3>Hosted</h3><div class="price">From $19<span style="font-size:13px;color:var(--faint)">/mo</span></div><p style="margin-top:10px">Scheduled scans, run history, dashboards, team seats, findings into your tracker.</p><button class="btn primary" type="button" onclick="openPay()">Subscribe</button></div>
+    <div class="tier feat reveal"><div class="ed">Cloud / Team</div><h3>Hosted</h3><div class="price">From $49<span style="font-size:13px;color:var(--faint)">/mo</span></div><p style="margin-top:10px">Scheduled scans, run history, dashboards, team seats, findings into your tracker.</p><button class="btn primary" type="button" onclick="openPay()">Subscribe</button></div>
     <div class="tier reveal"><div class="ed">Enterprise</div><h3>Licensed</h3><div class="price">Let's talk</div><p>Commercial license, SSO/SAML, on-prem, audit logging, priority support, SLA.</p><a class="btn ghost" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20Enterprise%20enquiry">Contact us</a></div>
-    <div class="tier reveal"><div class="ed">Assessments</div><h3>Done for you</h3><div class="price">Per engagement</div><p>We test your app and deliver a signed report your auditors accept.</p><a class="btn ghost" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20assessment%20request">Request a quote</a></div>
+    <div class="tier reveal"><div class="ed">Assessments</div><h3>Done for you</h3><div class="price">From $2,500</div><p>We test your app and deliver a signed report your auditors accept.</p><a class="btn ghost" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20assessment%20request">Request a quote</a></div>
   </div>
   <div class="reveal" style="margin-top:20px"><a class="btn ghost" href="https://github.com/bonny939/trustproof/blob/main/COMMERCIAL.md">Commercial use, hosting &amp; support</a></div>
 </div></section>
@@ -349,8 +349,8 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
     <input type="email" id="payemail" placeholder="you@company.com" autocomplete="email">
     <label>Plan</label>
     <div class="plans">
-      <div class="plan-opt sel" data-plan="pro" onclick="selectPlan('pro')"><div class="pn">Pro</div><div class="pp">$19<span class="px">/mo</span></div><div class="px">solo and small teams</div></div>
-      <div class="plan-opt" data-plan="team" onclick="selectPlan('team')"><div class="pn">Team</div><div class="pp">$99<span class="px">/mo</span></div><div class="px">growing teams</div></div>
+      <div class="plan-opt sel" data-plan="pro" onclick="selectPlan('pro')"><div class="pn">Pro</div><div class="pp">$49<span class="px">/mo</span></div><div class="px">solo and small teams</div></div>
+      <div class="plan-opt" data-plan="team" onclick="selectPlan('team')"><div class="pn">Team</div><div class="pp">$199<span class="px">/mo</span></div><div class="px">growing teams</div></div>
     </div>
     <div class="err" id="payerr"></div>
     <button class="btn primary pay" type="button" onclick="doPay()">Pay with Paystack</button>
@@ -365,7 +365,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
   // Swap pk_test for your pk_live key at launch. Access provisioning happens via
   // the hosted app's Paystack webhook (trustproof serve) once it is deployed.
   var TP_KEY='pk_test_e079e3cc59e5a36b194ef05b41a8e807813cc74e';
-  var PLANS={pro:{amount:1900,name:'TrustProof Cloud - Pro'},team:{amount:9900,name:'TrustProof Cloud - Team'}}; // USD cents: $19, $99
+  var PLANS={pro:{amount:4900,name:'TrustProof Cloud - Pro'},team:{amount:19900,name:'TrustProof Cloud - Team'}}; // USD cents: $49, $199
   var picked='pro';
   window.openPay=function(){document.getElementById('payerr').textContent='';document.getElementById('paymodal').classList.add('open');setTimeout(function(){document.getElementById('payemail').focus()},50)};
   window.closePay=function(){document.getElementById('paymodal').classList.remove('open')};

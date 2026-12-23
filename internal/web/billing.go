@@ -25,7 +25,7 @@ type Paystack struct {
 
 // Prices are in the currency's smallest unit (USD cents): $19 Pro, $99 Team.
 // Adjust per market; set PAYSTACK_CURRENCY to match your Paystack account.
-var planPrice = map[Plan]int{PlanPro: 19 * 100, PlanTeam: 99 * 100}
+var planPrice = map[Plan]int{PlanPro: 49 * 100, PlanTeam: 199 * 100}
 
 func NewPaystack() *Paystack {
 	base := os.Getenv("PAYSTACK_API_BASE")
