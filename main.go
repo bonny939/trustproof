@@ -30,6 +30,7 @@ const usage = `TrustProof proves who can and cannot get at what in your applicat
   trustproof demo                       try it on a built-in app with planted flaws
   trustproof init --laravel routes.json draft a policy from: php artisan route:list --json
   trustproof init --openapi api.json    draft a policy from an OpenAPI file
+  trustproof init --har traffic.har     draft a policy from captured browser traffic (HAR)
   trustproof whitebox --src app/        read source for endpoints missing auth checks
   trustproof run --policy policy.yml    run the tests and write the report
   trustproof keygen                     create a key to sign reports with
@@ -344,20 +345,30 @@ func initPolicy(args []string) error {
 	f := flag.NewFlagSet("init", flag.ContinueOnError)
 	laravel := f.String("laravel", "", "output of php artisan route:list --json")
 	openapi := f.String("openapi", "", "OpenAPI 3 file")
+	har := f.String("har", "", "a captured HAR file (browser DevTools: Network → Export HAR)")
 	out := f.String("out", "trustproof.yml", "policy file to create")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
-	if (*laravel == "") == (*openapi == "") {
-		return errors.New("give either --laravel or --openapi")
+	given := 0
+	for _, s := range []string{*laravel, *openapi, *har} {
+		if s != "" {
+			given++
+		}
 	}
-	src, err := os.ReadFile(*laravel + *openapi)
+	if given != 1 {
+		return errors.New("give exactly one of --laravel, --openapi, or --har")
+	}
+	src, err := os.ReadFile(*laravel + *openapi + *har)
 	if err != nil {
 		return err
 	}
 	read := importer.Laravel
-	if *openapi != "" {
+	switch {
+	case *openapi != "":
 		read = importer.OpenAPI
+	case *har != "":
+		read = importer.HAR
 	}
 	text, err := read(src)
 	if err != nil {
