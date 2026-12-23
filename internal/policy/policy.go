@@ -67,6 +67,10 @@ type Target struct {
 	// the tenant-isolation failure behind most multi-tenant SaaS breaches).
 	TenantKey   string `json:"tenant_key"`
 	TenantKeyIn string `json:"tenant_key_in"` // header (default), query, or body
+	// ProtectedFields are properties a client must never set on itself (role,
+	// tenant_id, balance...). The mass-assignment tactic injects these on writes
+	// and confirms via read-back. Empty uses a built-in default list.
+	ProtectedFields []string `json:"protected_fields"`
 }
 
 type Identity struct {
@@ -127,6 +131,7 @@ type Operation struct {
 	Check         string    `json:"check"`
 	Destructive   bool      `json:"destructive"`
 	RefusedStatus []int     `json:"refused_status"`
+	Protected     []string  `json:"protected"` // properties this write must not let a client set (overrides the target default)
 }
 
 // Doors lists the ways in that this operation can be tested through.

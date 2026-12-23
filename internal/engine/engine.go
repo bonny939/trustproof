@@ -167,6 +167,10 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 			return nil, fmt.Errorf("could not reset the test data at the end: %w", err)
 		}
 	}
+	if o.Writes {
+		o.Log("Running the mass-assignment battery (BOPLA) on allowed writes")
+		x.runMassAssign(ctx)
+	}
 	if o.Bypass {
 		o.Log("Running the bypass battery on refusals that held")
 		x.runBypass(ctx)

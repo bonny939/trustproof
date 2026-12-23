@@ -270,8 +270,13 @@ leak with the record's private marker against a control request.
 
 - API1 Broken Object Level Authorization (BOLA/IDOR): cross-user and
   cross-tenant object access, confirmed by canary markers and a control.
-- API3 Broken Object Property Level Authorization: field-level exposure
-  (a role receiving fields it should not see) via per-permission hidden fields.
+- API3 Broken Object Property Level Authorization (BOPLA): field-level
+  exposure (a role receiving fields it should not see) via per-permission
+  hidden fields, plus the mass-assignment tactic (run with `--allow-writes`):
+  on a write a user is allowed to make on their own record, TrustProof injects
+  server-controlled properties (`role`, `tenant_id`, `balance`, `approved`...)
+  and confirms through a read-back whether any persisted. A property that
+  survives the round-trip is a confirmed privilege-escalation-on-write.
 - API5 Broken Function Level Authorization: role-to-function checks, plus the
   bypass battery's HTTP method flipping.
 - CWE-639 tenant-isolation bypass through a user-controlled key: the
