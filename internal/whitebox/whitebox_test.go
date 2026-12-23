@@ -148,3 +148,19 @@ class MemberController {
 		t.Error("update has no authorization middleware and should still be flagged")
 	}
 }
+
+// A custom authorization helper (not Laravel's authorize()) must still count.
+func TestCustomAuthorizeHelperRecognized(t *testing.T) {
+	by := audit(t, map[string]string{
+		"MemberController.php": `<?php
+class MemberController {
+    public function update(UpdateMemberRequest $request, Member $member) {
+        $this->authorizeMemberAccess($member->id);
+        return $this->service->update($member->id, $request->validated());
+    }
+}`,
+	})
+	if _, ok := by["update"]; ok {
+		t.Error("a custom authorizeMemberAccess() helper was not recognized as an authorization check")
+	}
+}

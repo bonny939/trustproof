@@ -34,10 +34,11 @@ type Finding struct {
 
 // signals we read as "authorization is handled here"
 var authzSignals = []string{
-	"authorize(", "authorizeresource", "authorizeforuser", "gate::", "->can(", "->cannot(",
-	"->denies(", "->allows(", "abort_if(", "abort_unless(", "->hasrole", "->hasanyrole",
-	"->haspermission", "->haspermissionto", "policy(", "$this->middleware('can", "$this->middleware(\"can",
-	"$this->middleware('role", "$this->middleware('permission",
+	"authoriz", "gate::", "->can(", "->cannot(", "->denies(", "->allows(",
+	"abort_if(", "abort_unless(", "->hasrole", "->hasanyrole", "->haspermission",
+	"->haspermissionto", "policy(", "->ensureaccess", "->ensurecan", "checkaccess",
+	"canaccess", "requirerole", "requirepermission", "$this->middleware('can",
+	"$this->middleware(\"can", "$this->middleware('role", "$this->middleware('permission",
 }
 
 // signals we read as "the query is scoped to the caller or their tenant"
