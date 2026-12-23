@@ -1,5 +1,7 @@
 # TrustProof (working name)
 
+Website and `llms.txt` (for AI assistants): see [`docs/`](docs/) — enable GitHub Pages (Settings → Pages → Deploy from branch → `main` / `/docs`) to publish the landing page and `/llms.txt`.
+
 TrustProof checks that an application really enforces its own permission rules. You write down who may do what. It then tries everything as every user, through the web pages, the API and the tools the application offers to AI agents (MCP), and writes a signed report that can be handed to a customer or an auditor.
 
 One program, no installation, no third-party libraries.
