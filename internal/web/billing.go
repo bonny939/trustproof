@@ -23,8 +23,9 @@ type Paystack struct {
 	client                         *http.Client
 }
 
-// Prices are in the currency's smallest unit (KES cents). Adjust per market.
-var planPrice = map[Plan]int{PlanPro: 1900 * 100, PlanTeam: 9900 * 100}
+// Prices are in the currency's smallest unit (USD cents): $19 Pro, $99 Team.
+// Adjust per market; set PAYSTACK_CURRENCY to match your Paystack account.
+var planPrice = map[Plan]int{PlanPro: 49 * 100, PlanTeam: 199 * 100}
 
 func NewPaystack() *Paystack {
 	base := os.Getenv("PAYSTACK_API_BASE")
@@ -33,7 +34,7 @@ func NewPaystack() *Paystack {
 	}
 	cur := os.Getenv("PAYSTACK_CURRENCY")
 	if cur == "" {
-		cur = "KES"
+		cur = "USD"
 	}
 	return &Paystack{
 		secret: os.Getenv("PAYSTACK_SECRET_KEY"), public: os.Getenv("PAYSTACK_PUBLIC_KEY"),
