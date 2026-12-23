@@ -1,0 +1,144 @@
+package web
+
+import "html/template"
+
+const (
+	landingPage   = "landing"
+	loginPage     = "login"
+	signupPage    = "signup"
+	dashboardPage = "dashboard"
+	newTargetPage = "newtarget"
+	targetPage    = "target"
+	billingPage   = "billing"
+)
+
+var pages = template.Must(template.New("").Parse(`
+{{define "layout_top"}}<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TrustProof</title><style>
+:root{--ink:#0f1720;--mut:#5b6b7a;--line:#e3e8ee;--bg:#f6f8fa;--card:#fff;--accent:#0b5fff;--ok:#0a7d33;--bad:#b00020;--warn:#8a6d00}
+*{box-sizing:border-box}body{margin:0;font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+header{background:var(--card);border-bottom:1px solid var(--line)}
+.wrap{max-width:860px;margin:0 auto;padding:0 20px}
+.bar{display:flex;align-items:center;justify-content:space-between;height:58px}
+.brand{font-weight:700;letter-spacing:.2px}.brand b{color:var(--accent)}
+main{padding:28px 0 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px;margin:0 0 18px}
+h1{font-size:24px;margin:.2em 0 .5em}h2{font-size:18px;margin:1.2em 0 .5em}
+label{display:block;font-weight:600;margin:.8em 0 .25em;font-size:14px}
+input,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+textarea{min-height:150px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+.btn{display:inline-block;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer}
+.btn.sec{background:#eef2f7;color:var(--ink)}.btn.ghost{background:transparent;color:var(--accent);padding:6px 0}
+.mut{color:var(--mut)}.sm{font-size:13px}
+.err{background:#fdecee;border:1px solid #f4c7cd;color:var(--bad);padding:10px 12px;border-radius:8px;margin:0 0 14px;font-size:14px}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700}
+.pill.ok{background:#e6f4ea;color:var(--ok)}.pill.no{background:#fbe9ec;color:var(--bad)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+code{background:#eef2f7;padding:1px 5px;border-radius:5px;font-size:13px}
+.plans{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.plan{border:1px solid var(--line);border-radius:12px;padding:18px}
+.plan h3{margin:.1em 0}.price{font-size:22px;font-weight:800}
+</style></head><body>
+<header><div class="wrap bar"><div class="brand">Trust<b>Proof</b></div><nav class="row sm">
+{{if .User}}<a href="/">Dashboard</a><a href="/billing">Plan: {{.User.Plan}}</a>
+<form method="post" action="/logout" style="margin:0"><button class="btn ghost">Sign out</button></form>
+{{else}}<a href="/login">Sign in</a><a href="/signup">Sign up</a>{{end}}
+</nav></div></header><main><div class="wrap">{{end}}
+{{define "layout_bot"}}</div></main></body></html>{{end}}
+
+{{define "landing"}}{{template "layout_top" .}}
+<div class="card"><h1>Prove your authorization holds.</h1>
+<p class="mut">TrustProof tests whether one tenant, role or user can reach another's data across your web app, API and AI-agent tools, then produces a signed, reproducible evidence bundle. Run it yourself and upload the signed result, or verify a target you own and let TrustProof scan it for you.</p>
+<p class="row"><a class="btn" href="/signup">Create an account</a><a class="btn sec" href="/login">Sign in</a></p></div>
+{{template "layout_bot" .}}{{end}}
+
+{{define "login"}}{{template "layout_top" .}}
+<div class="card"><h1>Sign in</h1>{{if .Error}}<div class="err">{{.Error}}</div>{{end}}
+<form method="post" action="/login"><label>Email</label><input name="email" type="email" autocomplete="username" required>
+<label>Password</label><input name="password" type="password" autocomplete="current-password" required>
+<p><button class="btn">Sign in</button></p></form>
+<p class="sm mut">No account? <a href="/signup">Sign up</a>.</p></div>
+{{template "layout_bot" .}}{{end}}
+
+{{define "signup"}}{{template "layout_top" .}}
+<div class="card"><h1>Create an account</h1>{{if .Error}}<div class="err">{{.Error}}</div>{{end}}
+<form method="post" action="/signup"><label>Email</label><input name="email" type="email" autocomplete="username" required>
+<label>Password <span class="mut sm">(at least 10 characters)</span></label>
+<input name="password" type="password" autocomplete="new-password" required>
+<p><button class="btn">Create account</button></p></form></div>
+{{template "layout_bot" .}}{{end}}
+
+{{define "dashboard"}}{{template "layout_top" .}}
+<div class="row" style="justify-content:space-between"><h1>Your targets</h1><a class="btn" href="/targets/new">Add target</a></div>
+{{if not .Targets}}<div class="card mut">No targets yet. Add the app, API or agent surface you want to prove is isolated.</div>{{end}}
+{{range .Targets}}<div class="card"><div class="row" style="justify-content:space-between">
+<div><a href="/targets/{{.ID}}"><b>{{.Name}}</b></a><div class="sm mut">{{.BaseURL}}</div></div>
+<div>{{if .Verified}}<span class="pill ok">verified</span>{{else}}<span class="pill no">unverified</span>{{end}}</div>
+</div></div>{{end}}
+{{template "layout_bot" .}}{{end}}
+
+{{define "newtarget"}}{{template "layout_top" .}}
+<div class="card"><h1>Add a target</h1>{{if .Error}}<div class="err">{{.Error}}</div>{{end}}
+<form method="post" action="/targets"><label>Name</label><input name="name" placeholder="SACCO Standard (staging)">
+<label>Base URL</label><input name="base_url" type="url" placeholder="https://staging.example.com" required>
+<p class="sm mut">You will prove you control this host before any server-side scan runs.</p>
+<p><button class="btn">Add target</button></p></form></div>
+{{template "layout_bot" .}}{{end}}
+
+{{define "target"}}{{template "layout_top" .}}
+<div class="row" style="justify-content:space-between"><div><h1 style="margin-bottom:0">{{.T.Name}}</h1>
+<div class="sm mut">{{.T.BaseURL}}</div></div>
+<div>{{if .T.Verified}}<span class="pill ok">verified</span>{{else}}<span class="pill no">unverified</span>{{end}}</div></div>
+
+{{if not .T.Verified}}<div class="card"><h2>Verify ownership</h2>
+{{if .VerifyError}}<div class="err">{{.VerifyError}}</div>{{end}}
+<p class="sm">Publish this token on the target host, then verify:</p>
+<p><code>{{.WellKnown}}</code></p><p>containing:</p><p><code>{{.T.VerifyTok}}</code></p>
+<form method="post" action="/targets/{{.T.ID}}/verify"><button class="btn">Verify now</button></form></div>{{end}}
+
+<div class="card"><h2>Upload a signed bundle</h2>
+<p class="sm mut">Ran the CLI yourself? Upload the bundle it produced. The signature and every file hash are checked here before it is stored.</p>
+{{if .UploadError}}<div class="err">{{.UploadError}}</div>{{end}}
+<form method="post" action="/targets/{{.T.ID}}/upload" enctype="multipart/form-data">
+<div class="row"><div><label class="sm">evidence.json</label><input type="file" name="evidence.json" required></div>
+<div><label class="sm">report.html</label><input type="file" name="report.html" required></div></div>
+<div class="row"><div><label class="sm">results.sarif</label><input type="file" name="results.sarif" required></div>
+<div><label class="sm">signature.json</label><input type="file" name="signature.json" required></div></div>
+<div class="row"><div><label class="sm">reproduce.sh</label><input type="file" name="reproduce.sh" required></div>
+<div><label class="sm">report.pdf <span class="mut">(optional)</span></label><input type="file" name="report.pdf"></div></div>
+<p><button class="btn">Verify &amp; store</button></p></form></div>
+
+{{if .T.Verified}}<div class="card"><h2>Run a scan here</h2>
+<p class="sm mut">TrustProof runs read-only authorization and posture tests from the server against this verified host. Paste the policy (write tests stay on the self-hosted runner you control).</p>
+{{if .ScanError}}<div class="err">{{.ScanError}}</div>{{end}}
+<form method="post" action="/targets/{{.T.ID}}/scan"><label>Policy (YAML)</label>
+<textarea name="policy" required placeholder="target:&#10;  base_url: {{.T.BaseURL}}&#10;identities: ...&#10;operations: ..."></textarea>
+<p><button class="btn">Run scan</button></p></form></div>
+{{else}}<div class="card mut sm">Verify ownership to enable server-side scanning.</div>{{end}}
+
+<div class="card"><h2>Reports</h2>
+{{if not .Reports}}<p class="mut sm">No reports yet.</p>
+{{else}}<table><tr><th>When</th><th>Source</th><th>Result</th><th>Findings</th><th>Signed</th><th></th></tr>
+{{range .Reports}}<tr><td class="sm">{{.CreatedAt.Format "2006-01-02 15:04"}}</td><td class="sm">{{.Source}}</td>
+<td>{{if eq .Result "passed"}}<span class="pill ok">passed</span>{{else if eq .Result "failed"}}<span class="pill no">failed</span>{{else}}<span class="pill">{{.Result}}</span>{{end}}</td>
+<td>{{.Findings}}</td><td class="sm">{{if .Signed}}{{.Signer}}{{else}}no{{end}}</td>
+<td><a href="/reports/{{.ID}}">view</a></td></tr>{{end}}</table>{{end}}</div>
+{{template "layout_bot" .}}{{end}}
+
+{{define "billing"}}{{template "layout_top" .}}
+<h1>Plan &amp; billing</h1>{{if .Error}}<div class="err">{{.Error}}</div>{{end}}
+<p class="mut sm">You are on the <b>{{.User.Plan}}</b> plan.{{if not .Paystack}} Billing is not configured on this server.{{end}}</p>
+<div class="plans">
+<div class="plan"><h3>Free</h3><div class="price">KES 0</div><p class="sm mut">{{(index .Limits "free").Targets}} target, {{(index .Limits "free").Scans}} scans/mo</p></div>
+<div class="plan"><h3>Pro</h3><div class="price">KES 1,900<span class="sm mut">/mo</span></div>
+<p class="sm mut">{{(index .Limits "pro").Targets}} targets, {{(index .Limits "pro").Scans}} scans/mo</p>
+{{if .Paystack}}<a class="btn" href="/billing/checkout?plan=pro">Upgrade</a>{{end}}</div>
+<div class="plan"><h3>Team</h3><div class="price">KES 9,900<span class="sm mut">/mo</span></div>
+<p class="sm mut">{{(index .Limits "team").Targets}} targets, {{(index .Limits "team").Scans}} scans/mo</p>
+{{if .Paystack}}<a class="btn" href="/billing/checkout?plan=team">Upgrade</a>{{end}}</div>
+</div>{{template "layout_bot" .}}{{end}}
+`))
+
+var _ = template.HTMLEscapeString

@@ -1,0 +1,313 @@
+// Package web is the hosted TrustProof application: accounts, projects, the
+// domain-ownership gate, the dashboard that renders signed evidence, server-run
+// scans, and Paystack billing. It keeps the zero-dependency, single-binary
+// shape of the CLI: data lives in JSON files guarded by a mutex, which is fine
+// for a pilot and is swapped for Postgres before real scale.
+package web
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+type Plan string
+
+const (
+	PlanFree Plan = "free"
+	PlanPro  Plan = "pro"
+	PlanTeam Plan = "team"
+)
+
+// Limits per plan: how many verified targets and server-run scans a month.
+var planLimits = map[Plan]struct{ Targets, ScansPerMonth int }{
+	PlanFree: {1, 5},
+	PlanPro:  {10, 500},
+	PlanTeam: {100, 5000},
+}
+
+type User struct {
+	ID        string    `json:"id"`
+	Email     string    `json:"email"`
+	PassHash  string    `json:"pass_hash"`
+	Plan      Plan      `json:"plan"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type Target struct {
+	ID         string    `json:"id"`
+	UserID     string    `json:"user_id"`
+	Name       string    `json:"name"`
+	BaseURL    string    `json:"base_url"`
+	Host       string    `json:"host"`
+	VerifyTok  string    `json:"verify_token"`
+	Verified   bool      `json:"verified"`
+	VerifiedAt time.Time `json:"verified_at,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+type Report struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"user_id"`
+	TargetID  string    `json:"target_id"`
+	Source    string    `json:"source"` // "uploaded" or "server-run"
+	Result    string    `json:"result"`
+	Findings  int       `json:"findings"`
+	Signed    bool      `json:"signed"`
+	Signer    string    `json:"signer,omitempty"`
+	HTMLPath  string    `json:"html_path"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type Session struct {
+	ID      string    `json:"id"`
+	UserID  string    `json:"user_id"`
+	Expires time.Time `json:"expires"`
+}
+
+// ScanCount records server-run scans per user per month, for plan limits.
+type data struct {
+	Users     map[string]*User    `json:"users"`
+	Targets   map[string]*Target  `json:"targets"`
+	Reports   map[string]*Report  `json:"reports"`
+	Sessions  map[string]*Session `json:"sessions"`
+	ScanMonth map[string]int      `json:"scan_month"` // key: userID|YYYY-MM
+}
+
+type Store struct {
+	mu   sync.Mutex
+	dir  string
+	path string
+	d    *data
+}
+
+func OpenStore(dir string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	s := &Store{dir: dir, path: filepath.Join(dir, "store.json"),
+		d: &data{Users: map[string]*User{}, Targets: map[string]*Target{}, Reports: map[string]*Report{},
+			Sessions: map[string]*Session{}, ScanMonth: map[string]int{}}}
+	b, err := os.ReadFile(s.path)
+	if err == nil {
+		if err := json.Unmarshal(b, s.d); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return s, nil
+}
+
+// flush writes the store atomically (temp file then rename).
+func (s *Store) flush() error {
+	b, err := json.MarshalIndent(s.d, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+func id() string {
+	var b [16]byte
+	rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func (s *Store) ReportsDir() string { return filepath.Join(s.dir, "reports") }
+
+// --- users ---
+
+var ErrExists = errors.New("an account with that email already exists")
+
+func (s *Store) CreateUser(email, passHash string) (*User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, u := range s.d.Users {
+		if u.Email == email {
+			return nil, ErrExists
+		}
+	}
+	u := &User{ID: id(), Email: email, PassHash: passHash, Plan: PlanFree, CreatedAt: time.Now().UTC()}
+	s.d.Users[u.ID] = u
+	return u, s.flush()
+}
+
+func (s *Store) UserByEmail(email string) *User {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, u := range s.d.Users {
+		if u.Email == email {
+			cp := *u
+			return &cp
+		}
+	}
+	return nil
+}
+
+func (s *Store) UserByID(uid string) *User {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u, ok := s.d.Users[uid]; ok {
+		cp := *u
+		return &cp
+	}
+	return nil
+}
+
+func (s *Store) SetPlan(uid string, p Plan) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.d.Users[uid]
+	if !ok {
+		return errors.New("no such user")
+	}
+	u.Plan = p
+	return s.flush()
+}
+
+// --- sessions ---
+
+func (s *Store) NewSession(uid string) (*Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := &Session{ID: id() + id(), UserID: uid, Expires: time.Now().UTC().Add(7 * 24 * time.Hour)}
+	s.d.Sessions[sess.ID] = sess
+	return sess, s.flush()
+}
+
+func (s *Store) Session(sid string) *Session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.d.Sessions[sid]
+	if !ok || time.Now().UTC().After(sess.Expires) {
+		return nil
+	}
+	cp := *sess
+	return &cp
+}
+
+func (s *Store) DeleteSession(sid string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.d.Sessions, sid)
+	s.flush()
+}
+
+// --- targets ---
+
+func (s *Store) CreateTarget(uid, name, baseURL, host string) (*Target, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, t := range s.d.Targets {
+		if t.UserID == uid {
+			n++
+		}
+	}
+	plan := PlanFree
+	if u, ok := s.d.Users[uid]; ok {
+		plan = u.Plan
+	}
+	if n >= planLimits[plan].Targets {
+		return nil, errors.New("your plan's target limit is reached; upgrade to add more")
+	}
+	t := &Target{ID: id(), UserID: uid, Name: name, BaseURL: baseURL, Host: host,
+		VerifyTok: "trustproof-verify=" + id(), CreatedAt: time.Now().UTC()}
+	s.d.Targets[t.ID] = t
+	return t, s.flush()
+}
+
+func (s *Store) Target(tid string) *Target {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t, ok := s.d.Targets[tid]; ok {
+		cp := *t
+		return &cp
+	}
+	return nil
+}
+
+func (s *Store) TargetsOf(uid string) []*Target {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*Target
+	for _, t := range s.d.Targets {
+		if t.UserID == uid {
+			cp := *t
+			out = append(out, &cp)
+		}
+	}
+	return out
+}
+
+func (s *Store) MarkVerified(tid string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.d.Targets[tid]
+	if !ok {
+		return errors.New("no such target")
+	}
+	t.Verified = true
+	t.VerifiedAt = time.Now().UTC()
+	return s.flush()
+}
+
+// --- reports ---
+
+func (s *Store) AddReport(r *Report) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r.ID = id()
+	r.CreatedAt = time.Now().UTC()
+	s.d.Reports[r.ID] = r
+	return s.flush()
+}
+
+func (s *Store) Report(rid string) *Report {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.d.Reports[rid]; ok {
+		cp := *r
+		return &cp
+	}
+	return nil
+}
+
+func (s *Store) ReportsOf(uid, tid string) []*Report {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*Report
+	for _, r := range s.d.Reports {
+		if r.UserID == uid && (tid == "" || r.TargetID == tid) {
+			cp := *r
+			out = append(out, &cp)
+		}
+	}
+	return out
+}
+
+// BumpScan increments and checks this user's monthly server-run scan count.
+func (s *Store) BumpScan(uid string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	plan := PlanFree
+	if u, ok := s.d.Users[uid]; ok {
+		plan = u.Plan
+	}
+	key := uid + "|" + time.Now().UTC().Format("2006-01")
+	if s.d.ScanMonth[key] >= planLimits[plan].ScansPerMonth {
+		return errors.New("your plan's monthly scan limit is reached; upgrade for more")
+	}
+	s.d.ScanMonth[key]++
+	return s.flush()
+}

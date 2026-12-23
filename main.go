@@ -34,6 +34,7 @@ const usage = `TrustProof proves who can and cannot get at what in your applicat
   trustproof run --policy policy.yml    run the tests and write the report
   trustproof keygen                     create a key to sign reports with
   trustproof verify FOLDER --pub KEY    check that a report was not edited
+  trustproof serve --addr :8080         run the hosted app (accounts, billing, upload + server scans)
 
 Exit codes: 0 all rules held, 1 a way past the rules was found,
 2 the tool could not run, 3 no bypass found but the proof is incomplete.
@@ -73,6 +74,8 @@ func dispatch(ctx context.Context, args []string) (int, error) {
 		return 0, keygen(args[1:])
 	case "verify":
 		return 0, verify(args[1:])
+	case "serve":
+		return 0, serve(args[1:])
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return 0, nil

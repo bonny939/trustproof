@@ -192,3 +192,47 @@ Needs Go 1.23 or newer.
 go test ./...
 go build -o trustproof.exe .
 ```
+
+## Hosted application (`trustproof serve`)
+
+TrustProof also ships as a web application so teams can use it without the CLI.
+It offers both delivery models:
+
+**Model 1, upload signed evidence.** A customer runs the CLI themselves and
+uploads the bundle it produced (`evidence.json`, `report.html`, `results.sarif`,
+`reproduce.sh`, `signature.json`). The server re-verifies the Ed25519 signature
+and every file hash before it stores or renders anything, so a tampered report
+is rejected. The server trusts the signature, not the uploader.
+
+**Model 2, server-run scans.** A customer adds a target, proves they control the
+host by publishing a token at `/.well-known/trustproof-verify.txt`, and then the
+server runs read-only authorization and posture tests against that verified host
+on demand. A policy may only point at the verified host, and private or loopback
+addresses are refused. Write tests stay on the self-hosted runner the customer
+controls; the hosted service never changes data.
+
+Accounts use PBKDF2-HMAC-SHA256 password hashing (stdlib only, like the rest of
+the tool). Plans and limits are enforced in the store (targets per account,
+scans per month).
+
+### Running it
+
+    trustproof serve --addr :8080 --data ./trustproof-data --base-url https://app.example.com --secure-cookies
+
+### Billing
+
+Billing uses Paystack (cards and M-Pesa, Kenya and international; Stripe-owned).
+Keys come from the environment, never the source or the command line:
+
+    export PAYSTACK_SECRET_KEY=sk_test_xxx
+    export PAYSTACK_PUBLIC_KEY=pk_test_xxx
+    export PAYSTACK_CURRENCY=KES        # optional
+
+Webhook events are rejected unless their `x-paystack-signature` HMAC-SHA512 is
+valid, so a forged POST cannot upgrade an account. Without keys set, the app runs
+normally on the free plan and the upgrade buttons are hidden.
+
+This is a running MVP foundation. Before production it needs your Paystack
+merchant keys, a real database in place of the JSON store, and the usual
+hardening (CSRF tokens on state-changing forms, rate limiting, TLS termination,
+and a review of session handling).
