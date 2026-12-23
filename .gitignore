@@ -1,12 +1,14 @@
-# Build output
-/trustproof
-/trustproof.exe
-*.exe
-
-# Signing keys (never commit these)
+# Secrets and runtime data never go in version control.
+.env
+trustproof-data/
 *.key
-*.pub
-
-# Report folders written by runs
-trustproof-report/
-trustproof-demo/
+# Local build output
+/trustproof
+/trustproof-*
+report.html
+reproduce.sh
+evidence.json
+/vulnapp
+e2e/report.html
+e2e/reproduce.sh
+e2e/evidence.json

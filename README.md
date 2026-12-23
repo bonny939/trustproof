@@ -228,6 +228,10 @@ Keys come from the environment, never the source or the command line:
     export PAYSTACK_PUBLIC_KEY=pk_test_xxx
     export PAYSTACK_CURRENCY=KES        # optional
 
+Or put them in a `.env` file next to the binary (see `.env.example`); `serve`
+reads it automatically and never takes keys on the command line. The `.env`
+file is gitignored, so real keys stay out of version control.
+
 Webhook events are rejected unless their `x-paystack-signature` HMAC-SHA512 is
 valid, so a forged POST cannot upgrade an account. Without keys set, the app runs
 normally on the free plan and the upgrade buttons are hidden.

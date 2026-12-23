@@ -1,0 +1,39 @@
+version: 1
+app: Vulnerable Invoices (e2e proof)
+environment: local
+authorized_by: TrustProof self-test
+authorization: Local throwaway app with invented data
+target:
+  base_url: http://127.0.0.1:9100
+  requests_per_second: 500
+identities:
+  - name: amina
+    tenant: baobab
+    role: manager
+    headers: { Authorization: "Bearer amina-token" }
+  - name: chebet
+    tenant: savanna
+    role: manager
+    headers: { Authorization: "Bearer chebet-token" }
+records:
+  - name: savanna invoice
+    type: invoice
+    tenant: savanna
+    owner: chebet
+    canary: MARKER-SAVANNA-8KD7
+    fields: { id: 2001 }
+  - name: baobab invoice
+    type: invoice
+    tenant: baobab
+    owner: amina
+    canary: MARKER-BAOBAB-5QX2
+    fields: { id: 1001 }
+operations:
+  - name: view invoice
+    acts_on: invoice
+    kind: read
+    http: { method: GET, path: "/api/invoices/{id}" }
+permissions:
+  - allow: [manager]
+    to: [view invoice]
+    where: same-tenant

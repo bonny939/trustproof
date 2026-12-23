@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"trustproof/internal/web"
@@ -27,6 +28,7 @@ func serve(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	loadDotEnv(".env")
 	if *base == "" {
 		*base = "http://localhost" + *addr
 	}
@@ -48,4 +50,29 @@ func serve(args []string) error {
 	}
 	log.SetFlags(0)
 	return httpSrv.ListenAndServe()
+}
+
+// loadDotEnv reads KEY=VALUE lines from an optional .env file and sets any that
+// are not already in the environment. Keys stay out of source and out of the
+// command line this way. Lines beginning with # are comments.
+func loadDotEnv(path string) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		if _, set := os.LookupEnv(k); !set {
+			os.Setenv(k, v)
+		}
+	}
 }
