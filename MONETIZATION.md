@@ -8,22 +8,22 @@ Semgrep, GitLab and others operate.
 
 ## Four revenue lines
 
-1. Community (free, open-source CLI) — the `trustproof` binary. Full engine, all
+1. Community (free, open-source CLI) - the `trustproof` binary. Full engine, all
    tactics, SARIF, signed evidence, reproduce.sh. Self-hosted. This is the top
    of the funnel: adoption, stars, credibility.
 
-2. Cloud / Team (recurring SaaS) — the hosted app you already built
+2. Cloud / Team (recurring SaaS) - the hosted app you already built
    (`trustproof serve`): accounts, scheduled scans, run history, dashboards,
    team seats, SARIF into issue trackers, signed-evidence storage. Billed
    monthly through Paystack (already wired, Free/Pro/Team tiers). This is your
    recurring revenue once there is adoption.
 
-3. Enterprise (license + support) — a commercial license for companies that
+3. Enterprise (license + support) - a commercial license for companies that
    cannot accept the AGPL obligations, plus SSO/SAML, audit logging, on-prem
    deployment, priority support and an SLA. Dual licensing: AGPL for the
    community, a paid commercial license for enterprises. Highest contract value.
 
-4. Assessments (services, fastest to revenue) — done-for-you authorization and
+4. Assessments (services, fastest to revenue) - done-for-you authorization and
    tenant-isolation assessments delivered as signed TrustProof reports. You are
    already a security engineer who consults; the tool is the differentiator and
    the signed report is the deliverable. This earns money now, before SaaS
@@ -50,7 +50,7 @@ The license sets how much you protect vs. how fast you spread:
 - AGPL-3.0 (recommended for open-core): anyone can use it, but a competitor
   cannot run it as a closed hosted service without open-sourcing their changes.
   Protects your Cloud business. Pair with a commercial license for enterprises.
-- MIT: maximum adoption, no protection — anyone can build a closed product on it.
+- MIT: maximum adoption, no protection - anyone can build a closed product on it.
 - Proprietary: do not open source it at all; sell licenses and a free trial.
   Simpler to message, weaker distribution.
 

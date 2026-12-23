@@ -51,7 +51,7 @@ trustproof run --policy policy.yml --sign key.key --out report
 ```
 
 You get `report/report.html`, `results.sarif` for CI, a signed evidence
-bundle, and `reproduce.sh` — a standalone proof of concept for each finding.
+bundle, and `reproduce.sh` - a standalone proof of concept for each finding.
 
 ## 4. Verify a report wasn't edited
 
@@ -66,10 +66,10 @@ TrustProof, uploads SARIF to code scanning, and fails the build on findings.
 
 ## Flags worth knowing
 
-- `--allow-writes` — also test writes (mass-assignment / BOPLA, maker-checker). Never runs against `environment: production`.
-- `--rate-check` — opt-in bounded burst to check for rate limiting (API4).
-- `--src app/` — also run white-box source analysis for missing authorization.
-- `--browser` — drive a real browser for screenshot proof and a signed PDF.
-- `--baseline evidence.json` — only *new* findings fail the build.
+- `--allow-writes` - also test writes (mass-assignment / BOPLA, maker-checker). Never runs against `environment: production`.
+- `--rate-check` - opt-in bounded burst to check for rate limiting (API4).
+- `--src app/` - also run white-box source analysis for missing authorization.
+- `--browser` - drive a real browser for screenshot proof and a signed PDF.
+- `--baseline evidence.json` - only *new* findings fail the build.
 
 See the [policy cookbook](policy-cookbook.md) for the full policy format.

@@ -16,7 +16,7 @@ target:
   requests_per_second: 10
 ```
 
-## Identities — two users per role, in two tenants
+## Identities - two users per role, in two tenants
 
 Testing isolation needs at least two tenants and two roles, so the engine can
 tell "refused because of tenant" from "refused because of role".
@@ -30,7 +30,7 @@ identities:
 
 `${AMINA}` is read from the environment, so tokens stay out of the file.
 
-## Records — with a canary
+## Records - with a canary
 
 A canary is unique text actually stored inside the record. If it comes back to
 someone who should not see it, that is proof of a leak.
@@ -45,7 +45,7 @@ records:
     fields: { id: 1001 }
 ```
 
-## Operations — the ways in
+## Operations - the ways in
 
 An operation can be tested through several "doors": an API call, a web page, an
 AI-agent (MCP) tool, or a GraphQL query.
@@ -63,7 +63,7 @@ operations:
     http: { method: PATCH, path: "/api/invoices/{id}", body: { note: "x" } }
 ```
 
-## Permissions — the rules
+## Permissions - the rules
 
 ```yaml
 permissions:

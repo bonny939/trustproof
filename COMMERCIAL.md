@@ -21,4 +21,4 @@ isolation and deliver a signed, reproducible report your auditors accept.
 
 ## Contact
 
-Bonface Musila Maingi — bonfacemusila56@gmail.com — github.com/bonny939/trustproof
+Bonface Musila Maingi - bonfacemusila56@gmail.com - github.com/bonny939/trustproof

@@ -21,11 +21,11 @@ in `LICENSE`.
 
 ## Documentation
 
-- [Quickstart](docs/quickstart.md) — install, draft a policy, run, read the report
-- [Policy cookbook](docs/policy-cookbook.md) — the full policy format with examples
-- [CI example](docs/ci-example.yml) — GitHub Actions: run, upload SARIF, gate the build
+- [Quickstart](docs/quickstart.md) - install, draft a policy, run, read the report
+- [Policy cookbook](docs/policy-cookbook.md) - the full policy format with examples
+- [CI example](docs/ci-example.yml) - GitHub Actions: run, upload SARIF, gate the build
 
-Website and `llms.txt` (for AI assistants): see [`docs/`](docs/) — enable GitHub Pages (Settings → Pages → Deploy from branch → `main` / `/docs`) to publish the landing page and `/llms.txt`.
+Website and `llms.txt` (for AI assistants): see [`docs/`](docs/) - enable GitHub Pages (Settings → Pages → Deploy from branch → `main` / `/docs`) to publish the landing page and `/llms.txt`.
 
 TrustProof checks that an application really enforces its own permission rules. You write down who may do what. It then tries everything as every user, through the web pages, the API and the tools the application offers to AI agents (MCP), and writes a signed report that can be handed to a customer or an auditor.
 
@@ -309,7 +309,7 @@ leak with the record's private marker against a control request.
   control and reports acceptance as a critical signature-verification failure
   (an attacker could mint any identity). Opaque tokens are skipped.
 - GraphQL authorization: declare a `graphql` query on an operation and a
-  `graphql_url` on the target, and the same matrix runs over GraphQL — a leak
+  `graphql_url` on the target, and the same matrix runs over GraphQL - a leak
   is the victim's canary in the response, and a refusal is read from the
   GraphQL error envelope (200 + errors), not the status line.
 - API5 Broken Function Level Authorization: role-to-function checks, plus the
