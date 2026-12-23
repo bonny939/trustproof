@@ -71,6 +71,11 @@ type Target struct {
 	// tenant_id, balance...). The mass-assignment tactic injects these on writes
 	// and confirms via read-back. Empty uses a built-in default list.
 	ProtectedFields []string `json:"protected_fields"`
+	// GraphQLURL is the single GraphQL endpoint, used by operations that declare
+	// a graphql query. Authorization on GraphQL is tested exactly like REST:
+	// every identity runs the query, and a leak is the victim's canary coming
+	// back in the response.
+	GraphQLURL string `json:"graphql_url"`
 }
 
 type Identity struct {
@@ -121,6 +126,11 @@ type MCPCall struct {
 	Args map[string]any `json:"args"`
 }
 
+type GraphQLCall struct {
+	Query     string         `json:"query"`
+	Variables map[string]any `json:"variables"`
+}
+
 type Operation struct {
 	Name          string    `json:"name"`
 	On            string    `json:"acts_on"`
@@ -128,6 +138,7 @@ type Operation struct {
 	HTTP          *HTTPCall `json:"http"`
 	Web           *HTTPCall `json:"web"`
 	MCP           *MCPCall  `json:"mcp"`
+	GraphQL       *GraphQLCall `json:"graphql"`
 	Check         string    `json:"check"`
 	Destructive   bool      `json:"destructive"`
 	RefusedStatus []int     `json:"refused_status"`
@@ -142,6 +153,9 @@ func (o Operation) Doors() []string {
 	}
 	if o.MCP != nil {
 		d = append(d, "agent")
+	}
+	if o.GraphQL != nil {
+		d = append(d, "graphql")
 	}
 	// Pages go last: the values to look for on them come from the others.
 	if o.Web != nil {

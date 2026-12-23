@@ -257,6 +257,9 @@ func (c *Client) Call(ctx context.Context, door string, id policy.Identity, op p
 	if door == "agent" {
 		return c.callTool(ctx, id, op, r)
 	}
+	if door == "graphql" {
+		return c.callGraphQL(ctx, id, op, r)
+	}
 	call := op.HTTP
 	auth := c.auth[id.Name]
 	if door == "web" {

@@ -283,6 +283,10 @@ leak with the record's private marker against a control request.
   tactic forges an alg:none token and a stripped-signature token against a
   control and reports acceptance as a critical signature-verification failure
   (an attacker could mint any identity). Opaque tokens are skipped.
+- GraphQL authorization: declare a `graphql` query on an operation and a
+  `graphql_url` on the target, and the same matrix runs over GraphQL — a leak
+  is the victim's canary in the response, and a refusal is read from the
+  GraphQL error envelope (200 + errors), not the status line.
 - API5 Broken Function Level Authorization: role-to-function checks, plus the
   bypass battery's HTTP method flipping.
 - CWE-639 tenant-isolation bypass through a user-controlled key: the
