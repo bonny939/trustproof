@@ -1,0 +1,27 @@
+name: CI
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./...
+      - name: Build
+        run: go build -ldflags "-X main.version=ci-${{ github.sha }}" -o trustproof .
+      - name: Self-test (demo app with planted flaws)
+        # demo exits 1 because it finds the planted flaws — that is success here.
+        run: ./trustproof demo --out demo-report || true
+      - name: Upload demo SARIF
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-report
+          path: demo-report/

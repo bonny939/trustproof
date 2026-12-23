@@ -1,0 +1,46 @@
+# Example: run TrustProof against your app in CI and fail the build on findings.
+# Copy this into .github/workflows/authz.yml in YOUR repository and adjust.
+#
+# Exit codes: 0 all rules held · 1 a bypass was found (build fails) ·
+#             2 the tool could not run · 3 no bypass found but proof incomplete.
+name: Authorization tests
+on: [push, pull_request]
+
+permissions:
+  contents: read
+  security-events: write   # needed to upload SARIF to code scanning
+
+jobs:
+  trustproof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install TrustProof
+        run: |
+          go install github.com/bonny939/trustproof@latest
+          # or download a release binary and put it on PATH
+
+      - name: Run authorization tests
+        env:
+          # tokens the policy references as ${...}; store them as repo secrets
+          DEMO_AMINA:  ${{ secrets.TP_TOKEN_A }}
+          DEMO_CHEBET: ${{ secrets.TP_TOKEN_B }}
+        run: |
+          trustproof run \
+            --policy .trustproof/policy.yml \
+            --out tp-report \
+            --sign <(echo "${{ secrets.TP_SIGNING_KEY }}")
+
+      - name: Upload SARIF to code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: tp-report/results.sarif
+
+      - name: Keep the signed evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trustproof-evidence
+          path: tp-report/
