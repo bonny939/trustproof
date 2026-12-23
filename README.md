@@ -14,10 +14,10 @@ assessments.
 
 ## License
 
-The intended model is open-core: AGPL-3.0-or-later for the open CLI, with a
-separate commercial license for those who cannot accept the AGPL terms. Confirm
-the license choice before publishing a release; the full license text then goes
-in `LICENSE`.
+Open-core: the CLI is licensed under AGPL-3.0-or-later (see `LICENSE`). A
+competitor cannot run it as a closed hosted service without open-sourcing their
+changes. A separate commercial license is available for organizations that
+cannot accept the AGPL terms (see `COMMERCIAL.md`).
 
 ## Documentation
 
