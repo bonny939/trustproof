@@ -1,5 +1,24 @@
 # TrustProof (working name)
 
+## Editions
+
+The command-line tool is free and open source. Paid tiers cover running it for
+you and standing behind it. See [MONETIZATION.md](MONETIZATION.md) for the model
+and [COMMERCIAL.md](COMMERCIAL.md) for hosting, enterprise licensing, and
+assessments.
+
+- Community - free, open-source CLI (this repository)
+- Cloud / Team - hosted scans, history, dashboards, team seats (subscription)
+- Enterprise - commercial license, SSO, on-prem, support (contact)
+- Assessments - done-for-you testing delivered as a signed report
+
+## License
+
+The intended model is open-core: AGPL-3.0-or-later for the open CLI, with a
+separate commercial license for those who cannot accept the AGPL terms. Confirm
+the license choice before publishing a release; the full license text then goes
+in `LICENSE`.
+
 ## Documentation
 
 - [Quickstart](docs/quickstart.md) — install, draft a policy, run, read the report
