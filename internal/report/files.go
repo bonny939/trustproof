@@ -271,6 +271,15 @@ func SARIF(d *Doc, p *policy.Policy) ([]byte, error) {
 	}
 	pscore := map[string]string{"critical": "9.5", "high": "8.0", "medium": "5.5", "low": "3.0", "info": "0.0"}
 	plevel := map[string]string{"critical": "error", "high": "error", "medium": "warning", "low": "note", "info": "note"}
+	for _, f := range d.Whitebox {
+		rules = append(rules, map[string]any{"id": f.ID, "name": "Whitebox/MissingAuthorization",
+			"shortDescription": map[string]any{"text": f.Title}, "help": map[string]any{"text": f.Fix},
+			"properties": map[string]any{"security-severity": pscore[f.Severity], "tags": []string{"security", "access-control", "whitebox"}}})
+		results = append(results, map[string]any{"ruleId": f.ID, "level": plevel[f.Severity],
+			"message": map[string]any{"text": f.Title + ". " + f.Detail + " Fix: " + f.Fix},
+			"locations": []any{map[string]any{"physicalLocation": map[string]any{
+				"artifactLocation": map[string]any{"uri": filepath.ToSlash(f.File)}, "region": map[string]any{"startLine": f.Line}}}}})
+	}
 	for _, f := range d.Posture {
 		rules = append(rules, map[string]any{"id": f.ID, "name": "Posture/" + f.Area,
 			"shortDescription": map[string]any{"text": f.Title}, "help": map[string]any{"text": f.Fix},

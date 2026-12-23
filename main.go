@@ -22,6 +22,7 @@ import (
 	"trustproof/internal/importer"
 	"trustproof/internal/policy"
 	"trustproof/internal/report"
+	"trustproof/internal/whitebox"
 )
 
 const usage = `TrustProof proves who can and cannot get at what in your application.
@@ -29,6 +30,7 @@ const usage = `TrustProof proves who can and cannot get at what in your applicat
   trustproof demo                       try it on a built-in app with planted flaws
   trustproof init --laravel routes.json draft a policy from: php artisan route:list --json
   trustproof init --openapi api.json    draft a policy from an OpenAPI file
+  trustproof whitebox --src app/        read source for endpoints missing auth checks
   trustproof run --policy policy.yml    run the tests and write the report
   trustproof keygen                     create a key to sign reports with
   trustproof verify FOLDER --pub KEY    check that a report was not edited
@@ -65,6 +67,8 @@ func dispatch(ctx context.Context, args []string) (int, error) {
 		return runDemo(ctx, args[1:])
 	case "init":
 		return 0, initPolicy(args[1:])
+	case "whitebox":
+		return whiteboxCmd(args[1:])
 	case "keygen":
 		return 0, keygen(args[1:])
 	case "verify":
@@ -132,6 +136,8 @@ func run(ctx context.Context, args []string) (int, error) {
 	browse := f.Bool("browser", false, "drive a real browser to capture screenshot proof and a signed PDF (needs Chrome)")
 	noPosture := f.Bool("no-posture", false, "skip the posture checks (transport, headers, cookies, CORS)")
 	noRecon := f.Bool("no-recon", false, "skip the read-only sweep for exposed sensitive files")
+	src := f.String("src", "", "also run whitebox source analysis over this app source directory")
+	routes := f.String("routes", "", "php artisan route:list --json output, to suppress endpoints guarded by middleware")
 	if err := f.Parse(args); err != nil {
 		return 2, err
 	}
@@ -146,11 +152,11 @@ func run(ctx context.Context, args []string) (int, error) {
 		showPlan(p, *writes)
 		return 0, nil
 	}
-	return execute(ctx, p, *out, *key, *base, *browse, engine.Options{Writes: *writes, Production: *prod,
+	return execute(ctx, p, *out, *key, *base, *browse, *src, *routes, engine.Options{Writes: *writes, Production: *prod,
 		Posture: !*noPosture, Recon: !*noRecon})
 }
 
-func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath string, browse bool, o engine.Options) (int, error) {
+func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath string, browse bool, srcDir, routesPath string, o engine.Options) (int, error) {
 	// Problems with the key or baseline should surface before the tests run.
 	var key ed25519.PrivateKey
 	var base *report.Doc
@@ -187,6 +193,19 @@ func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath strin
 		return 2, err
 	}
 	d := report.Build(p, r, base)
+	var routesJSON []byte
+	if routesPath != "" {
+		routesJSON, _ = os.ReadFile(routesPath)
+	}
+	if srcDir != "" {
+		fmt.Println("Reading source for whitebox analysis:", srcDir)
+		wf, err := whitebox.Audit(srcDir, routesJSON, func(s string) { fmt.Println("  " + s) })
+		if err != nil {
+			fmt.Println("  whitebox analysis skipped:", err)
+		} else {
+			d.AttachWhitebox(wf)
+		}
+	}
 	if err := report.Write(out, d, p, r, key, render); err != nil {
 		return 2, err
 	}
@@ -210,8 +229,11 @@ func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath strin
 		fmt.Printf("  UNPROVEN %s\n", x.Title)
 	}
 	fmt.Printf("\nReport: %s\nProof of concept: %s\n", filepath.Join(out, report.HTMLFile), filepath.Join(out, report.ReproduceFile))
+	for _, x := range d.Whitebox {
+		fmt.Printf("  %-8s %s\n", strings.ToUpper(x.Severity), x.Title)
+	}
 	switch {
-	case d.NewFindings() > 0 || d.SeverePosture():
+	case d.NewFindings() > 0 || d.SeverePosture() || d.SevereWhitebox():
 		return 1, nil
 	case d.Result == "incomplete" || len(d.Untested) > 0:
 		fmt.Println("No new bypass was found, but some tests did not settle. See the report.")
@@ -311,7 +333,7 @@ func runDemo(ctx context.Context, args []string) (int, error) {
 	}
 	p.Target.BaseURL = "http://" + l.Addr().String()
 	p.Target.MCPURL = p.Target.BaseURL + "/mcp"
-	return execute(ctx, p, *out, *key, *base, *browse, engine.Options{Writes: true, Posture: true, Recon: !*noRecon})
+	return execute(ctx, p, *out, *key, *base, *browse, "", "", engine.Options{Writes: true, Posture: true, Recon: !*noRecon})
 }
 
 func initPolicy(args []string) error {
@@ -347,6 +369,55 @@ func initPolicy(args []string) error {
 	}
 	fmt.Printf("Wrote %s. Open it and finish the lines marked TODO.\n", *out)
 	return nil
+}
+
+func whiteboxCmd(args []string) (int, error) {
+	f := flag.NewFlagSet("whitebox", flag.ContinueOnError)
+	src := f.String("src", "", "application source directory (for example a Laravel project or its app/ folder)")
+	app := f.String("app", "Application", "name shown in the report")
+	routes := f.String("routes", "", "php artisan route:list --json output, to suppress endpoints guarded by middleware")
+	out := f.String("out", "trustproof-whitebox", "folder for the report")
+	key := f.String("key", "", "sign the report with this key file")
+	if err := f.Parse(args); err != nil {
+		return 2, err
+	}
+	if *src == "" {
+		return 2, errors.New("give --src pointing at the application source")
+	}
+	var err error
+	var routesJSON []byte
+	if *routes != "" {
+		if routesJSON, err = os.ReadFile(*routes); err != nil {
+			return 2, err
+		}
+	}
+	fs, err2 := whitebox.Audit(*src, routesJSON, func(s string) { fmt.Println("  " + s) })
+	if err2 != nil {
+		return 2, err2
+	}
+	var k ed25519.PrivateKey
+	if *key != "" {
+		if k, err = report.ReadKey(*key); err != nil {
+			return 2, err
+		}
+	}
+	p := &policy.Policy{App: *app, Environment: "source", Path: "source"}
+	run := &engine.Run{Started: time.Now().UTC(), Finished: time.Now().UTC()}
+	d := report.Build(p, run, nil)
+	d.AttachWhitebox(fs)
+	if err := report.Write(*out, d, p, nil, k, nil); err != nil {
+		return 2, err
+	}
+	counts := d.WhiteboxCounts
+	fmt.Printf("\n%d leads: high %d, medium %d, low %d.\n", len(fs), counts["high"], counts["medium"], counts["low"])
+	for _, x := range fs {
+		fmt.Printf("  %-8s %s  (%s:%d)\n", strings.ToUpper(x.Severity), x.Title, x.File, x.Line)
+	}
+	fmt.Printf("\nReport: %s\n", filepath.Join(*out, report.HTMLFile))
+	if d.SevereWhitebox() {
+		return 1, nil
+	}
+	return 0, nil
 }
 
 func keygen(args []string) error {

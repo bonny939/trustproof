@@ -74,6 +74,20 @@ For any other framework, use `init --openapi api.json`.
 
 Exit codes: 0 all rules held, 1 a new way past the rules, 2 could not run, 3 proof incomplete.
 
+## Black-box and whitebox
+
+TrustProof tests two ways and lines the results up:
+
+- **Black box** (default): it drives the running application as each user, through the API, the web interface and the AI-agent tools, with no access to the source. This is every `run` shown above.
+- **Whitebox** (`--src`): it reads the application's source and flags endpoints whose code shows no authorization or ownership check. It is Laravel-aware today. Each lead carries a file and line.
+
+```
+trustproof.exe whitebox --src C:\path\to\laravel-app --routes routes.json
+trustproof.exe run --policy policy.yml --src C:\path\to\laravel-app --routes routes.json
+```
+
+Generate `routes.json` with `php artisan route:list --json > routes.json`. When you pass it, endpoints already guarded by role, permission or can middleware are not flagged, which removes most false positives. Whitebox findings are leads to verify: a lead that the black-box run also reaches is a confirmed problem, and the source location tells you where to fix it.
+
 ## Posture checks and reconnaissance
 
 Every run also checks the target's security posture and does a read-only sweep for exposed files, all scoped to the host in your policy. It reports, with a fix for each:

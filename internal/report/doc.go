@@ -15,32 +15,35 @@ import (
 	"trustproof/internal/engine"
 	"trustproof/internal/policy"
 	"trustproof/internal/posture"
+	"trustproof/internal/whitebox"
 )
 
 type Doc struct {
-	Format        int               `json:"format"`
-	App           string            `json:"app"`
-	Release       string            `json:"release,omitempty"`
-	Environment   string            `json:"environment"`
-	BaseURL       string            `json:"base_url"`
-	MCPURL        string            `json:"mcp_url,omitempty"`
-	AuthorizedBy  string            `json:"authorized_by"`
-	Authorization string            `json:"authorization,omitempty"`
-	PolicySHA256  string            `json:"policy_sha256"`
-	Started       string            `json:"started"`
-	Finished      string            `json:"finished"`
-	Requests      int               `json:"requests"`
-	Result        string            `json:"result"` // passed, failed or incomplete
-	Counts        map[string]int    `json:"counts"`
-	Findings      []*Finding        `json:"findings"`
-	Fixed         []*Finding        `json:"fixed_since_baseline,omitempty"`
-	Untested      []*Finding        `json:"no_longer_proven,omitempty"`
-	Compared      bool              `json:"compared_with_baseline"`
-	Disagreements []Disagreement    `json:"entry_points_disagree,omitempty"`
-	Posture       []posture.Finding `json:"posture,omitempty"`
-	PostureCounts map[string]int    `json:"posture_counts,omitempty"`
-	Skipped       []string          `json:"not_run,omitempty"`
-	Tests         []*engine.Test    `json:"tests"`
+	Format         int                `json:"format"`
+	App            string             `json:"app"`
+	Release        string             `json:"release,omitempty"`
+	Environment    string             `json:"environment"`
+	BaseURL        string             `json:"base_url"`
+	MCPURL         string             `json:"mcp_url,omitempty"`
+	AuthorizedBy   string             `json:"authorized_by"`
+	Authorization  string             `json:"authorization,omitempty"`
+	PolicySHA256   string             `json:"policy_sha256"`
+	Started        string             `json:"started"`
+	Finished       string             `json:"finished"`
+	Requests       int                `json:"requests"`
+	Result         string             `json:"result"` // passed, failed or incomplete
+	Counts         map[string]int     `json:"counts"`
+	Findings       []*Finding         `json:"findings"`
+	Fixed          []*Finding         `json:"fixed_since_baseline,omitempty"`
+	Untested       []*Finding         `json:"no_longer_proven,omitempty"`
+	Compared       bool               `json:"compared_with_baseline"`
+	Disagreements  []Disagreement     `json:"entry_points_disagree,omitempty"`
+	Posture        []posture.Finding  `json:"posture,omitempty"`
+	PostureCounts  map[string]int     `json:"posture_counts,omitempty"`
+	Whitebox       []whitebox.Finding `json:"whitebox,omitempty"`
+	WhiteboxCounts map[string]int     `json:"whitebox_counts,omitempty"`
+	Skipped        []string           `json:"not_run,omitempty"`
+	Tests          []*engine.Test     `json:"tests"`
 }
 
 // Disagreement is one rule that holds through some ways in but not others.
@@ -239,6 +242,18 @@ func (d *Doc) compare(base *Doc) {
 		}
 	}
 }
+
+// AttachWhitebox adds source-analysis findings to the report.
+func (d *Doc) AttachWhitebox(fs []whitebox.Finding) {
+	d.Whitebox = fs
+	d.WhiteboxCounts = map[string]int{}
+	for _, f := range fs {
+		d.WhiteboxCounts[f.Severity]++
+	}
+}
+
+// SevereWhitebox is true when the source analysis found a high-severity lead.
+func (d *Doc) SevereWhitebox() bool { return d.WhiteboxCounts["high"] > 0 }
 
 // SeverePosture is true when a posture check found a critical or high issue.
 func (d *Doc) SeverePosture() bool {

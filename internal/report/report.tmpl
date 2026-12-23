@@ -117,6 +117,13 @@ ul{padding-left:20px;margin:0 0 12px}li{margin-bottom:6px;text-align:justify}
 <tbody>{{range .Rows}}<tr><th scope="row">{{upper .Operation}}<br><span class="id">{{.Door}}</span></th>{{range .Cells}}<td class="{{if eq .Class "none"}}none{{end}}"><span class="{{.Class}}">{{.Label}}</span></td>{{end}}</tr>{{end}}</tbody>
 </table></div>
 
+{{if .Whitebox}}<h2>Source analysis (whitebox)</h2>
+<p>These leads come from reading the application's source, not from running it. Each is an endpoint whose code shows no authorization or ownership check. Treat them as places to verify: a lead that the black-box run above also reaches is a confirmed problem, and the source location tells you exactly where to fix it.</p>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Severity</th><th scope="col">Where</th><th scope="col">Lead</th><th scope="col">What to do</th></tr></thead>
+<tbody>{{range .Whitebox}}<tr><td><span class="tag {{if eq .Severity "high"}}high{{else if eq .Severity "medium"}}medium{{else}}worked{{end}}">{{upper .Severity}}</span></td><td>{{.Controller}}@{{.Method}}<br><span class="id">{{.File}}:{{.Line}}</span></td><td>{{.Detail}}</td><td>{{.Fix}}</td></tr>{{end}}</tbody>
+</table></div>{{end}}
+
 {{if .Posture}}<h2>Posture and reconnaissance</h2>
 <p>These checks look at the application's security posture: transport, response headers, cookies, cross-origin sharing, information disclosure, and a read-only sweep for exposed sensitive files. They are separate from the permission tests above.</p>
 <div class="scroll"><table>
