@@ -235,7 +235,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
   </div>
   <div class="matrix-wrap">
     <div class="mx reveal">
-      <table id="mx"><thead><tr><th></th><th>member</th><th>teller</th><th>manager</th><th>admin</th></tr></thead><tbody></tbody></table>
+      <table id="mx"><thead><tr><th></th><th>viewer</th><th>member</th><th>manager</th><th>admin</th></tr></thead><tbody></tbody></table>
       <div class="mx-cap">read /api/reports as each role &middot; one cell should not be green</div>
     </div>
     <div class="reveal">
@@ -323,14 +323,14 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
   var body=document.getElementById('termbody');
   if(body){
     var seq=[
-      {t:'prompt',x:'$ '},{t:'cmd',x:'trustproof run --policy sacco.yml --bypass --sign key.key',nl:1},
+      {t:'prompt',x:'$ '},{t:'cmd',x:'trustproof run --policy policy.yml --bypass --sign key.key',nl:1},
       {t:'dim',x:'  loading policy: 4 identities, 2 tenants, 42 operations',nl:1,d:260},
       {t:'dim',x:'  testing every operation as every identity ...',nl:1,d:320},
       {t:'ok', x:'  \u2713 tenant isolation held  token bound to tenant (CWE-639)',nl:1,d:300},
       {t:'ok', x:'  \u2713 BOLA battery held  11 techniques, no cross-tenant leak',nl:1,d:300},
       {t:'ok', x:'  \u2713 JWT verified  alg:none and unsigned tokens rejected',nl:1,d:300},
-      {t:'bad',x:'  \u2717 BFLA  member can read /api/reports  (teller cannot)',nl:1,d:340},
-      {t:'dim',x:'  control: teller \u2192 403   finding: member \u2192 200',nl:1,d:300},
+      {t:'bad',x:'  \u2717 BFLA  viewer can read /api/reports  (member cannot)',nl:1,d:340},
+      {t:'dim',x:'  control: member \u2192 403   finding: viewer \u2192 200',nl:1,d:300},
       {t:'warn',x:'  1 finding  signed  evidence.json  results.sarif  reproduce.sh',nl:1,d:320},
       {t:'prompt',x:'$ ',d:600},{t:'cursorhold',x:'',d:2600}
     ];
@@ -356,11 +356,11 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
   // ---- authorization matrix ----
   var mx=document.getElementById('mx');
   if(mx){
-    var rows=[['GET /api/members','deny','allow','allow','allow'],
+    var rows=[['GET /api/users','deny','allow','allow','allow'],
               ['GET /api/reports','leak','deny','allow','allow'],
               ['GET /api/audit-logs','deny','deny','allow','allow'],
               ['GET /api/settings','deny','deny','allow','allow'],
-              ['POST /api/loans','deny','allow','allow','allow']];
+              ['POST /api/invoices','deny','allow','allow','allow']];
     var tb=mx.querySelector('tbody'); var cells=[];
     rows.forEach(function(r){
       var tr=document.createElement('tr');
