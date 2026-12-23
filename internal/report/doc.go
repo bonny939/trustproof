@@ -118,6 +118,7 @@ type Finding struct {
 	What       string   `json:"what_happened"`
 	Fix        string   `json:"fix"`
 	Repro      string   `json:"reproduce,omitempty"`
+	Technique  string   `json:"bypass_technique,omitempty"`
 	Screenshot string   `json:"screenshot,omitempty"`
 	OnScreen   bool     `json:"marker_on_screen,omitempty"`
 	Tests      []string `json:"tests"`
@@ -160,12 +161,22 @@ func Build(p *policy.Policy, run *engine.Run, base *Doc) *Doc {
 		if t.Breach != "field" {
 			k = strings.Join([]string{t.Door, t.Operation, t.Breach, rel}, "|")
 		}
+		if t.Technique != "" {
+			// A bypass of a control that otherwise held is its own finding, one
+			// per technique, so each defeated check is reported distinctly.
+			k = strings.Join([]string{t.Door, t.Operation, "bypass", rel, t.Technique}, "|")
+		}
 		f := by[k]
 		if f == nil {
 			sum := sha256.Sum256([]byte(k))
 			f = &Finding{ID: "TP-" + strings.ToUpper(hex.EncodeToString(sum[:4])), Door: t.Door, Operation: t.Operation,
 				Relation: rel, Breach: t.Breach, What: t.Reason, Severity: severity(t.Breach, rel), New: true}
 			f.Title, f.Fix = words(t, rel)
+			if t.Technique != "" {
+				f.Technique = t.Technique
+				f.Severity = "critical" // defeating a control that otherwise held is critical
+				f.Title = "Authorization bypass via " + t.Technique + " — " + f.Title
+			}
 			if len(t.Fields) > 0 {
 				f.Field = t.Fields[0]
 			}

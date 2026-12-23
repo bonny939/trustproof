@@ -193,6 +193,21 @@ go test ./...
 go build -o trustproof.exe .
 ```
 
+## Bypass battery: proving a refusal cannot be picked
+
+A 403 is not proof that authorization is enforced. When a direct request is
+correctly refused and a control proves the record was reachable by an allowed
+user, TrustProof retries the request with the documented bypass transforms
+attackers use to defeat access control: HTTP method flipping, static-extension
+swaps, trailing-slash and path-case tricks, HTTP parameter pollution,
+path-traversal secondary context, and URL-override headers. Any transform that
+returns the victim's private marker is reported, per technique, as a critical
+bypass with a reproducible proof. It runs read-only and rate-limited. Turn it
+off with `--no-bypass`.
+
+See `docs/MODERN-TACTICS.md` for the methodology and sources behind every
+technique the engine implements.
+
 ## Hosted application (`trustproof serve`)
 
 TrustProof also ships as a web application so teams can use it without the CLI.

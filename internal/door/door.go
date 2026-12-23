@@ -358,3 +358,25 @@ func judgeHTTP(status int, extra []int) (Outcome, string) {
 	}
 	return Unclear, fmt.Sprintf("answered %d, which does not show a permission check ran", status)
 }
+
+// Raw issues a single transformed HTTP request for the bypass battery: an
+// already-built path (relative to the target), method, optional JSON body and
+// the attacker's auth headers, judged with the operation's refusal statuses.
+// It is how TrustProof proves a refusal cannot be trivially bypassed.
+func (c *Client) Raw(ctx context.Context, method, path string, body any, auth map[string]string, refused []int) (*Reply, error) {
+	h := map[string]string{}
+	for k, v := range auth {
+		h[k] = v
+	}
+	addr := strings.TrimRight(c.p.Target.BaseURL, "/")
+	if !strings.HasPrefix(path, "/") {
+		addr += "/"
+	}
+	addr += path
+	rep, err := c.send(ctx, strings.ToUpper(method), addr, body, h)
+	if err != nil {
+		return &Reply{Outcome: Unclear, Why: err.Error(), At: time.Now().UTC(), Method: method, URL: addr}, nil
+	}
+	rep.Outcome, rep.Why = judgeHTTP(rep.Status, refused)
+	return rep, nil
+}

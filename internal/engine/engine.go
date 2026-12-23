@@ -46,6 +46,7 @@ type Test struct {
 	Reason    string    `json:"reason"`
 	Breach    string    `json:"breach,omitempty"` // read, change, field or use
 	Fields    []string  `json:"fields,omitempty"`
+	Technique string    `json:"technique,omitempty"` // bypass technique, when this test is a bypass
 	Evidence  *Evidence `json:"evidence,omitempty"`
 }
 
@@ -68,6 +69,7 @@ type Options struct {
 	Production bool
 	Posture    bool
 	Recon      bool
+	Bypass     bool
 	Log        func(string)
 	// Capture, when set, takes a screenshot proving a web finding. It returns
 	// the PNG and whether the record's marker was visible on the page.
@@ -164,6 +166,10 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 		if err := x.c.Reset(ctx); err != nil {
 			return nil, fmt.Errorf("could not reset the test data at the end: %w", err)
 		}
+	}
+	if o.Bypass {
+		o.Log("Running the bypass battery on refusals that held")
+		x.runBypass(ctx)
 	}
 	run.Finished = time.Now().UTC()
 	run.Tests = x.tests

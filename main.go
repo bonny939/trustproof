@@ -139,6 +139,7 @@ func run(ctx context.Context, args []string) (int, error) {
 	browse := f.Bool("browser", false, "drive a real browser to capture screenshot proof and a signed PDF (needs Chrome)")
 	noPosture := f.Bool("no-posture", false, "skip the posture checks (transport, headers, cookies, CORS)")
 	noRecon := f.Bool("no-recon", false, "skip the read-only sweep for exposed sensitive files")
+	noBypass := f.Bool("no-bypass", false, "skip the bypass battery (method, extension, traversal, parameter tricks on refusals that held)")
 	src := f.String("src", "", "also run whitebox source analysis over this app source directory")
 	routes := f.String("routes", "", "php artisan route:list --json output, to suppress endpoints guarded by middleware")
 	if err := f.Parse(args); err != nil {
@@ -156,7 +157,7 @@ func run(ctx context.Context, args []string) (int, error) {
 		return 0, nil
 	}
 	return execute(ctx, p, *out, *key, *base, *browse, *src, *routes, engine.Options{Writes: *writes, Production: *prod,
-		Posture: !*noPosture, Recon: !*noRecon})
+		Posture: !*noPosture, Recon: !*noRecon, Bypass: !*noBypass})
 }
 
 func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath string, browse bool, srcDir, routesPath string, o engine.Options) (int, error) {
@@ -336,7 +337,7 @@ func runDemo(ctx context.Context, args []string) (int, error) {
 	}
 	p.Target.BaseURL = "http://" + l.Addr().String()
 	p.Target.MCPURL = p.Target.BaseURL + "/mcp"
-	return execute(ctx, p, *out, *key, *base, *browse, "", "", engine.Options{Writes: true, Posture: true, Recon: !*noRecon})
+	return execute(ctx, p, *out, *key, *base, *browse, "", "", engine.Options{Writes: true, Posture: true, Recon: !*noRecon, Bypass: true})
 }
 
 func initPolicy(args []string) error {
