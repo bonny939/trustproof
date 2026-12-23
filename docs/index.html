@@ -100,6 +100,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
 <thead><tr><th>Risk</th><th>What TrustProof does</th><th>Covered</th></tr></thead>
 <tbody>
 <tr><td><b>API1</b> Broken Object Level Authorization</td><td>Multi-identity object access with canary proof and a control comparison</td><td><span class="chk">✓</span></td></tr>
+<tr><td><b>API2</b> Broken Authentication</td><td>JWT verification testing — alg:none, stripped signature, claim tampering against a control</td><td><span class="chk">✓</span></td></tr>
 <tr><td><b>API3</b> Broken Object Property Level Authorization</td><td>Field-level exposure checks and the mass-assignment write tactic</td><td><span class="chk">✓</span></td></tr>
 <tr><td><b>API5</b> Broken Function Level Authorization</td><td>Role-to-function matrix plus the method-flip bypass battery</td><td><span class="chk">✓</span></td></tr>
 <tr><td><b>CWE-639</b> Authorization bypass through user-controlled key</td><td>Tenant-key spoofing across header, query, and body</td><td><span class="chk">✓</span></td></tr>
@@ -119,7 +120,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
 <section class="alt"><div class="wrap">
 <h2>How it works</h2>
 <div class="steps">
-<div class="step"><h3>Describe the rules</h3><p>Write a short policy, or import it from a Laravel route list or OpenAPI spec.</p></div>
+<div class="step"><h3>Describe the rules</h3><p>Write a short policy, or auto-discover the API surface from captured browser traffic (HAR), a Laravel route list, or an OpenAPI spec.</p></div>
 <div class="step"><h3>Run every test as every user</h3><p>TrustProof exercises each operation as each identity and picks the locks on every refusal.</p></div>
 <div class="step"><h3>Get signed evidence</h3><p>A rich HTML report, SARIF for CI, and a reproducible proof of concept — signed and verifiable.</p></div>
 </div>
