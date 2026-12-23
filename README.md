@@ -279,6 +279,10 @@ leak with the record's private marker against a control request.
   server-controlled properties (`role`, `tenant_id`, `balance`, `approved`...)
   and confirms through a read-back whether any persisted. A property that
   survives the round-trip is a confirmed privilege-escalation-on-write.
+- API2 Broken Authentication: when an identity uses a JWT bearer, the JWT
+  tactic forges an alg:none token and a stripped-signature token against a
+  control and reports acceptance as a critical signature-verification failure
+  (an attacker could mint any identity). Opaque tokens are skipped.
 - API5 Broken Function Level Authorization: role-to-function checks, plus the
   bypass battery's HTTP method flipping.
 - CWE-639 tenant-isolation bypass through a user-controlled key: the

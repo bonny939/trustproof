@@ -175,6 +175,7 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 		o.Log("Running the bypass battery on refusals that held")
 		x.runBypass(ctx)
 	}
+	x.runJWT(ctx)
 	run.Finished = time.Now().UTC()
 	run.Tests = x.tests
 	for i, t := range run.Tests {
