@@ -130,6 +130,8 @@ func run(ctx context.Context, args []string) (int, error) {
 	key := f.String("key", "", "sign the report with this key file")
 	base := f.String("baseline", "", "evidence.json from an earlier run; only new findings fail")
 	browse := f.Bool("browser", false, "drive a real browser to capture screenshot proof and a signed PDF (needs Chrome)")
+	noPosture := f.Bool("no-posture", false, "skip the posture checks (transport, headers, cookies, CORS)")
+	noRecon := f.Bool("no-recon", false, "skip the read-only sweep for exposed sensitive files")
 	if err := f.Parse(args); err != nil {
 		return 2, err
 	}
@@ -144,7 +146,8 @@ func run(ctx context.Context, args []string) (int, error) {
 		showPlan(p, *writes)
 		return 0, nil
 	}
-	return execute(ctx, p, *out, *key, *base, *browse, engine.Options{Writes: *writes, Production: *prod})
+	return execute(ctx, p, *out, *key, *base, *browse, engine.Options{Writes: *writes, Production: *prod,
+		Posture: !*noPosture, Recon: !*noRecon})
 }
 
 func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath string, browse bool, o engine.Options) (int, error) {
@@ -189,6 +192,10 @@ func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath strin
 	}
 	fmt.Printf("\n%d tests, %d requests. Held %d, worked %d, got through %d, not settled %d.\n", len(d.Tests), d.Requests,
 		d.Counts["held"], d.Counts["worked"], d.Counts["violation"], d.Counts["suspected"]+d.Counts["broken"]+d.Counts["inconclusive"])
+	if len(d.Posture) > 0 {
+		fmt.Printf("Posture: critical %d, high %d, medium %d, low %d, info %d.\n",
+			d.PostureCounts["critical"], d.PostureCounts["high"], d.PostureCounts["medium"], d.PostureCounts["low"], d.PostureCounts["info"])
+	}
 	for _, x := range d.Findings {
 		tag := ""
 		if d.Compared && x.New {
@@ -204,7 +211,7 @@ func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath strin
 	}
 	fmt.Printf("\nReport: %s\nProof of concept: %s\n", filepath.Join(out, report.HTMLFile), filepath.Join(out, report.ReproduceFile))
 	switch {
-	case d.NewFindings() > 0:
+	case d.NewFindings() > 0 || d.SeverePosture():
 		return 1, nil
 	case d.Result == "incomplete" || len(d.Untested) > 0:
 		fmt.Println("No new bypass was found, but some tests did not settle. See the report.")
@@ -264,6 +271,7 @@ func runDemo(ctx context.Context, args []string) (int, error) {
 	key := f.String("key", "", "sign the report with this key file")
 	base := f.String("baseline", "", "evidence.json from an earlier demo run")
 	browse := f.Bool("browser", false, "capture screenshot proof and a signed PDF (needs Chrome)")
+	noRecon := f.Bool("no-recon", false, "skip the read-only sweep for exposed sensitive files")
 	if err := f.Parse(args); err != nil {
 		return 2, err
 	}
@@ -303,7 +311,7 @@ func runDemo(ctx context.Context, args []string) (int, error) {
 	}
 	p.Target.BaseURL = "http://" + l.Addr().String()
 	p.Target.MCPURL = p.Target.BaseURL + "/mcp"
-	return execute(ctx, p, *out, *key, *base, *browse, engine.Options{Writes: true})
+	return execute(ctx, p, *out, *key, *base, *browse, engine.Options{Writes: true, Posture: true, Recon: !*noRecon})
 }
 
 func initPolicy(args []string) error {

@@ -17,6 +17,7 @@ import (
 
 	"trustproof/internal/door"
 	"trustproof/internal/policy"
+	"trustproof/internal/posture"
 )
 
 type Verdict string
@@ -65,6 +66,8 @@ type Evidence struct {
 type Options struct {
 	Writes     bool
 	Production bool
+	Posture    bool
+	Recon      bool
 	Log        func(string)
 	// Capture, when set, takes a screenshot proving a web finding. It returns
 	// the PNG and whether the record's marker was visible on the page.
@@ -78,6 +81,7 @@ type Run struct {
 	Requests int
 	Skipped  []string          // operations not run, with the reason
 	Shots    map[string][]byte // screenshot file name -> PNG bytes
+	Posture  []posture.Finding // non-exploit posture and recon findings
 }
 
 type runner struct {
@@ -169,6 +173,13 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 	run.Requests = x.c.Sent
 	if o.Capture != nil {
 		x.capture(run)
+	}
+	if o.Posture {
+		pf, err := posture.Run(ctx, p, o.Recon, o.Log)
+		if err != nil {
+			return nil, fmt.Errorf("posture checks failed: %w", err)
+		}
+		run.Posture = pf
 	}
 	return run, nil
 }

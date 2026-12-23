@@ -14,30 +14,33 @@ import (
 
 	"trustproof/internal/engine"
 	"trustproof/internal/policy"
+	"trustproof/internal/posture"
 )
 
 type Doc struct {
-	Format        int            `json:"format"`
-	App           string         `json:"app"`
-	Release       string         `json:"release,omitempty"`
-	Environment   string         `json:"environment"`
-	BaseURL       string         `json:"base_url"`
-	MCPURL        string         `json:"mcp_url,omitempty"`
-	AuthorizedBy  string         `json:"authorized_by"`
-	Authorization string         `json:"authorization,omitempty"`
-	PolicySHA256  string         `json:"policy_sha256"`
-	Started       string         `json:"started"`
-	Finished      string         `json:"finished"`
-	Requests      int            `json:"requests"`
-	Result        string         `json:"result"` // passed, failed or incomplete
-	Counts        map[string]int `json:"counts"`
-	Findings      []*Finding     `json:"findings"`
-	Fixed         []*Finding     `json:"fixed_since_baseline,omitempty"`
-	Untested      []*Finding     `json:"no_longer_proven,omitempty"`
-	Compared      bool           `json:"compared_with_baseline"`
-	Disagreements []Disagreement `json:"entry_points_disagree,omitempty"`
-	Skipped       []string       `json:"not_run,omitempty"`
-	Tests         []*engine.Test `json:"tests"`
+	Format        int               `json:"format"`
+	App           string            `json:"app"`
+	Release       string            `json:"release,omitempty"`
+	Environment   string            `json:"environment"`
+	BaseURL       string            `json:"base_url"`
+	MCPURL        string            `json:"mcp_url,omitempty"`
+	AuthorizedBy  string            `json:"authorized_by"`
+	Authorization string            `json:"authorization,omitempty"`
+	PolicySHA256  string            `json:"policy_sha256"`
+	Started       string            `json:"started"`
+	Finished      string            `json:"finished"`
+	Requests      int               `json:"requests"`
+	Result        string            `json:"result"` // passed, failed or incomplete
+	Counts        map[string]int    `json:"counts"`
+	Findings      []*Finding        `json:"findings"`
+	Fixed         []*Finding        `json:"fixed_since_baseline,omitempty"`
+	Untested      []*Finding        `json:"no_longer_proven,omitempty"`
+	Compared      bool              `json:"compared_with_baseline"`
+	Disagreements []Disagreement    `json:"entry_points_disagree,omitempty"`
+	Posture       []posture.Finding `json:"posture,omitempty"`
+	PostureCounts map[string]int    `json:"posture_counts,omitempty"`
+	Skipped       []string          `json:"not_run,omitempty"`
+	Tests         []*engine.Test    `json:"tests"`
 }
 
 // Disagreement is one rule that holds through some ways in but not others.
@@ -135,6 +138,11 @@ func Build(p *policy.Policy, run *engine.Run, base *Doc) *Doc {
 		AuthorizedBy: p.AuthorizedBy, Authorization: p.Authorization, PolicySHA256: p.SHA256,
 		Started: run.Started.Format(time.RFC3339), Finished: run.Finished.Format(time.RFC3339),
 		Requests: run.Requests, Tests: run.Tests, Skipped: run.Skipped, Counts: map[string]int{}, Findings: []*Finding{}}
+	d.Posture = run.Posture
+	d.PostureCounts = map[string]int{}
+	for _, f := range run.Posture {
+		d.PostureCounts[f.Severity]++
+	}
 	by := map[string]*Finding{}
 	for _, t := range run.Tests {
 		d.Counts[string(t.Verdict)]++
@@ -230,6 +238,11 @@ func (d *Doc) compare(base *Doc) {
 			d.Untested = append(d.Untested, old)
 		}
 	}
+}
+
+// SeverePosture is true when a posture check found a critical or high issue.
+func (d *Doc) SeverePosture() bool {
+	return d.PostureCounts["critical"] > 0 || d.PostureCounts["high"] > 0
 }
 
 // NewFindings counts findings the baseline did not have.

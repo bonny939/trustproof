@@ -74,6 +74,19 @@ For any other framework, use `init --openapi api.json`.
 
 Exit codes: 0 all rules held, 1 a new way past the rules, 2 could not run, 3 proof incomplete.
 
+## Posture checks and reconnaissance
+
+Every run also checks the target's security posture and does a read-only sweep for exposed files, all scoped to the host in your policy. It reports, with a fix for each:
+
+- Transport: HTTP instead of HTTPS, obsolete TLS versions, an expired or soon-to-expire certificate.
+- Response headers: missing Content-Security-Policy, HSTS, clickjacking protection, X-Content-Type-Options, Referrer-Policy.
+- Cookies: session cookies missing Secure, HttpOnly or SameSite.
+- Cross-origin sharing: a reflected or wildcard origin combined with credentials.
+- Information disclosure: server and framework version banners.
+- Exposed files: a short, GET-only sweep for .env, .git, Laravel logs, Spring actuator, phpinfo and similar, each confirmed by its content so a single-page app that returns 200 for everything is not a false alarm.
+
+These are passive, non-exploit checks. They never send payloads or try to break anything. Turn the file sweep off with `--no-recon`, or the whole layer off with `--no-posture`. A critical or high posture finding makes the run exit 1, like a permission bypass.
+
 ## Browser proof: screenshots and a signed PDF
 
 Add `--browser` to any run. TrustProof drives a real Chrome (or Edge) as the offending user, navigates to the page, and saves a screenshot showing exactly what that user could see, for example another tenant's invoice. It also prints the whole report to a PDF and stamps it. Both the screenshots and the PDF are covered by the same signature.

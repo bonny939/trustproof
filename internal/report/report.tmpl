@@ -117,6 +117,13 @@ ul{padding-left:20px;margin:0 0 12px}li{margin-bottom:6px;text-align:justify}
 <tbody>{{range .Rows}}<tr><th scope="row">{{upper .Operation}}<br><span class="id">{{.Door}}</span></th>{{range .Cells}}<td class="{{if eq .Class "none"}}none{{end}}"><span class="{{.Class}}">{{.Label}}</span></td>{{end}}</tr>{{end}}</tbody>
 </table></div>
 
+{{if .Posture}}<h2>Posture and reconnaissance</h2>
+<p>These checks look at the application's security posture: transport, response headers, cookies, cross-origin sharing, information disclosure, and a read-only sweep for exposed sensitive files. They are separate from the permission tests above.</p>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Severity</th><th scope="col">Area</th><th scope="col">Finding</th><th scope="col">What to do</th></tr></thead>
+<tbody>{{range .Posture}}<tr><td><span class="tag {{if eq .Severity "critical"}}critical{{else if eq .Severity "high"}}high{{else if eq .Severity "medium"}}medium{{else}}worked{{end}}">{{upper .Severity}}</span></td><td>{{.Area}}</td><td>{{.Title}}.{{with .Evidence}} <span class="id">{{.}}</span>{{end}}</td><td>{{.Fix}}</td></tr>{{end}}</tbody>
+</table></div>{{end}}
+
 {{if or .Open .Skipped}}<h2>Not settled</h2>
 <p>These are not counted as passes. Each needs a person to look, or a change to the test setup.</p>
 <div class="scroll"><table>
@@ -135,7 +142,7 @@ ul{padding-left:20px;margin:0 0 12px}li{margin-bottom:6px;text-align:justify}
 <h2>What this report does not cover</h2>
 <ul>
 <li>It covers only the {{len .Rows}} operation and entry point pairs in the table above, using the test accounts and records listed in the policy.</li>
-<li>It is not a full penetration test. It does not look for injection, weak passwords, server settings, outdated libraries or prompt injection.</li>
+<li>It is not a full penetration test. It does not try injection, weak passwords, outdated libraries or prompt injection, and it does not exploit what it finds. The posture checks are read-only.</li>
 <li>It describes one version of the application on one date. Later releases need a new run.</li>
 <li>The signature shows who signed the report and that it has not been edited since. It does not by itself show that the signer is independent of the application's owner.</li>
 </ul>
