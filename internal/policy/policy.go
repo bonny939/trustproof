@@ -61,11 +61,18 @@ type Target struct {
 	MCPURL            string  `json:"mcp_url"`
 	RequestsPerSecond float64 `json:"requests_per_second"`
 	TimeoutSeconds    int     `json:"timeout_seconds"`
+	// TenantKey names a request value that carries the tenant, such as the
+	// X-Tenant-ID header. When set, TrustProof tests whether the server scopes
+	// data by this client-supplied value instead of by the session (CWE-639,
+	// the tenant-isolation failure behind most multi-tenant SaaS breaches).
+	TenantKey   string `json:"tenant_key"`
+	TenantKeyIn string `json:"tenant_key_in"` // header (default), query, or body
 }
 
 type Identity struct {
 	Name         string         `json:"name"`
 	Tenant       string         `json:"tenant"`
+	TenantID     string         `json:"tenant_id"` // concrete value the server would see for this tenant (for tenant-key tests)
 	Role         string         `json:"role"`
 	Headers      map[string]Str `json:"headers"`
 	Login        *Login         `json:"login"`

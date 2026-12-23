@@ -11,6 +11,8 @@ target:
   base_url: http://127.0.0.1:8099
   mcp_url: http://127.0.0.1:8099/mcp
   requests_per_second: 500
+  tenant_key: X-Tenant-ID
+  tenant_key_in: header
 
 # Puts the test data back, so every write test starts from the same place.
 reset:

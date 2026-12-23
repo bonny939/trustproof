@@ -259,3 +259,36 @@ verification and refuse private or loopback hosts.
 This is a running MVP foundation. Before production it needs your Paystack
 merchant keys, a real database in place of the JSON store, TLS termination
 (set --secure-cookies behind HTTPS), and a review for your own deployment.
+
+## Coverage mapped to OWASP API Security Top 10 (2023)
+
+TrustProof is built around the finding class that scanners miss and that leads
+the 2023 list: authorization. A broken-authorization request is authenticated,
+returns a normal 200, and differs only in whose data comes back, so TrustProof
+detects it by testing every operation as every identity and confirming each
+leak with the record's private marker against a control request.
+
+- API1 Broken Object Level Authorization (BOLA/IDOR): cross-user and
+  cross-tenant object access, confirmed by canary markers and a control.
+- API3 Broken Object Property Level Authorization: field-level exposure
+  (a role receiving fields it should not see) via per-permission hidden fields.
+- API5 Broken Function Level Authorization: role-to-function checks, plus the
+  bypass battery's HTTP method flipping.
+- CWE-639 tenant-isolation bypass through a user-controlled key: the
+  tenant-key tactic. Where a direct cross-tenant request is correctly refused,
+  TrustProof retries with the victim's tenant named in the declared tenant key
+  (for example an `X-Tenant-ID` header, a `tenant_id` query parameter, or a
+  body field) and reports a confirmed bypass if the victim's marker returns.
+  This is the failure behind most multi-tenant SaaS breaches and is invisible
+  to single-identity scanners.
+
+The bypass battery (run with `--bypass`) turns a correctly refused request into
+the documented follow-ups attackers use to defeat a control anyway: HTTP method
+flipping, static-extension and trailing-slash routing gaps, path-case
+normalization, HTTP parameter pollution, secondary-context path traversal,
+URL-override headers (`X-Original-URL`, `X-Rewrite-URL`), and tenant-key
+spoofing. Each is tried only after the front-door check already held and behind
+a real control, so a reported bypass is the lock being picked, not a wrong
+address. Every confirmed finding carries request/response evidence, a `read_back`
+where a write changed data, an optional browser screenshot, and a `reproduce.sh`
+proof of concept.

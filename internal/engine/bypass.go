@@ -38,7 +38,16 @@ func (x *runner) runBypass(ctx context.Context) {
 			continue
 		}
 		own := x.ownID(id, op.Name)
-		for _, a := range bypass.Variants(*op, rec, own) {
+		attempts := bypass.Variants(*op, rec, own)
+		// Tenant-key spoofing (CWE-639): if the policy declares a tenant key and
+		// we know the victim tenant's value, test whether naming the victim's
+		// tenant in that client-supplied key defeats the session scoping.
+		if tk := x.p.Target.TenantKey; tk != "" {
+			if vtid := x.tenantID(rec.Tenant); vtid != "" {
+				attempts = append(attempts, bypass.TenantVariants(*op, rec, tk, x.p.Target.TenantKeyIn, vtid)...)
+			}
+		}
+		for _, a := range attempts {
 			dedup := t.Operation + "|" + t.Record + "|" + t.Identity + "|" + a.Technique
 			if seen[dedup] {
 				continue
@@ -89,6 +98,20 @@ func (x *runner) ownID(id policy.Identity, opName string) string {
 			if v, ok := r.Fields["id"]; ok {
 				return trimID(v)
 			}
+		}
+	}
+	return ""
+}
+
+// tenantID returns the concrete tenant value for a tenant name, read from any
+// identity that declares tenant_id for it. Empty when none is known.
+func (x *runner) tenantID(tenant string) string {
+	if tenant == "" {
+		return ""
+	}
+	for _, id := range x.p.Identities {
+		if id.Tenant == tenant && id.TenantID != "" {
+			return id.TenantID
 		}
 	}
 	return ""
