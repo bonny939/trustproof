@@ -18,7 +18,7 @@ jobs:
       - name: Build
         run: go build -ldflags "-X main.version=ci-${{ github.sha }}" -o trustproof .
       - name: Self-test (demo app with planted flaws)
-        # demo exits 1 because it finds the planted flaws — that is success here.
+        # demo exits 1 because it finds the planted flaws - that is success here.
         run: ./trustproof demo --out demo-report || true
       - name: Upload demo SARIF
         uses: actions/upload-artifact@v4
