@@ -36,6 +36,7 @@ const usage = `TrustProof proves who can and cannot get at what in your applicat
   trustproof keygen                     create a key to sign reports with
   trustproof verify FOLDER --pub KEY    check that a report was not edited
   trustproof serve --addr :8080         run the hosted app (accounts, billing, upload + server scans)
+  trustproof version                    print the version
 
 Exit codes: 0 all rules held, 1 a way past the rules was found,
 2 the tool could not run, 3 no bypass found but the proof is incomplete.
@@ -77,6 +78,9 @@ func dispatch(ctx context.Context, args []string) (int, error) {
 		return 0, verify(args[1:])
 	case "serve":
 		return 0, serve(args[1:])
+	case "version", "--version", "-v":
+		fmt.Printf("TrustProof %s\n", versionString())
+		return 0, nil
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return 0, nil
@@ -141,6 +145,8 @@ func run(ctx context.Context, args []string) (int, error) {
 	noPosture := f.Bool("no-posture", false, "skip the posture checks (transport, headers, cookies, CORS)")
 	noRecon := f.Bool("no-recon", false, "skip the read-only sweep for exposed sensitive files")
 	noBypass := f.Bool("no-bypass", false, "skip the bypass battery (method, extension, traversal, parameter tricks on refusals that held)")
+	rateCheck := f.Bool("rate-check", false, "also send a small bounded burst to one endpoint to check for rate limiting (API4); active probe, off by default")
+	ratePath := f.String("rate-path", "", "endpoint for --rate-check (defaults to a sign-in path or /)")
 	src := f.String("src", "", "also run whitebox source analysis over this app source directory")
 	routes := f.String("routes", "", "php artisan route:list --json output, to suppress endpoints guarded by middleware")
 	if err := f.Parse(args); err != nil {
@@ -158,7 +164,7 @@ func run(ctx context.Context, args []string) (int, error) {
 		return 0, nil
 	}
 	return execute(ctx, p, *out, *key, *base, *browse, *src, *routes, engine.Options{Writes: *writes, Production: *prod,
-		Posture: !*noPosture, Recon: !*noRecon, Bypass: !*noBypass})
+		Posture: !*noPosture, Recon: !*noRecon, Bypass: !*noBypass, Rate: *rateCheck, RatePath: *ratePath})
 }
 
 func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath string, browse bool, srcDir, routesPath string, o engine.Options) (int, error) {

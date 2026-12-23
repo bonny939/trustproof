@@ -70,6 +70,8 @@ type Options struct {
 	Posture    bool
 	Recon      bool
 	Bypass     bool
+	Rate       bool   // run the opt-in rate-limit probe (API4)
+	RatePath   string // path to probe; defaults to a sign-in path or /
 	Log        func(string)
 	// Capture, when set, takes a screenshot proving a web finding. It returns
 	// the PNG and whether the record's marker was visible on the page.
@@ -176,6 +178,10 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 		x.runBypass(ctx)
 	}
 	x.runJWT(ctx)
+	if o.Rate {
+		o.Log("Running the rate-limit probe (API4)")
+		x.runRate(ctx, run)
+	}
 	run.Finished = time.Now().UTC()
 	run.Tests = x.tests
 	for i, t := range run.Tests {
