@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"net/http"
 	"os"
@@ -15,15 +16,17 @@ import (
 )
 
 type Server struct {
-	store   *Store
-	pay     *Paystack
-	mux     *http.ServeMux
-	secure  bool   // set Secure on cookies (true behind HTTPS)
-	baseURL string // public base URL, for payment callbacks
+	store    *Store
+	pay      *Paystack
+	mux      *http.ServeMux
+	secure   bool   // set Secure on cookies (true behind HTTPS)
+	baseURL  string // public base URL, for payment callbacks
+	throttle *throttler
 }
 
 func NewServer(store *Store, baseURL string, secure bool) *Server {
-	s := &Server{store: store, pay: NewPaystack(), mux: http.NewServeMux(), secure: secure, baseURL: strings.TrimRight(baseURL, "/")}
+	s := &Server{store: store, pay: NewPaystack(), mux: http.NewServeMux(), secure: secure,
+		baseURL: strings.TrimRight(baseURL, "/"), throttle: newThrottler()}
 	s.routes()
 	return s
 }
@@ -62,12 +65,16 @@ func (s *Server) logging(h http.Handler) http.Handler {
 
 const cookieName = "trustproof_session"
 
-func (s *Server) current(r *http.Request) *User {
+func (s *Server) currentSession(r *http.Request) *Session {
 	c, err := r.Cookie(cookieName)
 	if err != nil {
 		return nil
 	}
-	sess := s.store.Session(c.Value)
+	return s.store.Session(c.Value)
+}
+
+func (s *Server) current(r *http.Request) *User {
+	sess := s.currentSession(r)
 	if sess == nil {
 		return nil
 	}
@@ -84,46 +91,74 @@ func (s *Server) setSession(w http.ResponseWriter, uid string) error {
 	return nil
 }
 
+type ctxKey int
+
+const csrfKey ctxKey = 0
+
 func (s *Server) need(h func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		u := s.current(r)
+		sess := s.currentSession(r)
+		if sess == nil {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		u := s.store.UserByID(sess.UserID)
 		if u == nil {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
+		// Every state-changing action behind need requires a matching CSRF token,
+		// so a cross-site form post with the user's cookie cannot act for them.
+		if r.Method == http.MethodPost {
+			if tok := r.FormValue("csrf"); tok == "" || subtle.ConstantTimeCompare([]byte(tok), []byte(sess.CSRF)) != 1 {
+				http.Error(w, "invalid or missing CSRF token; reload the page and try again", http.StatusForbidden)
+				return
+			}
+		}
+		r = r.WithContext(context.WithValue(r.Context(), csrfKey, sess.CSRF))
 		h(w, r, u)
 	}
+}
+
+func csrfToken(r *http.Request) string {
+	t, _ := r.Context().Value(csrfKey).(string)
+	return t
 }
 
 // --- handlers ---
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	u := s.current(r)
-	if u == nil {
-		s.render(w, landingPage, map[string]any{})
+	sess := s.currentSession(r)
+	if sess == nil {
+		s.render(w, r, landingPage, map[string]any{})
 		return
 	}
-	s.render(w, dashboardPage, map[string]any{"User": u, "Targets": s.store.TargetsOf(u.ID)})
+	u := s.store.UserByID(sess.UserID)
+	if u == nil {
+		s.render(w, r, landingPage, map[string]any{})
+		return
+	}
+	s.render(w, r, dashboardPage, map[string]any{"User": u, "Targets": s.store.TargetsOf(u.ID), "CSRF": sess.CSRF})
 }
 
 func (s *Server) page(tmpl string, _ any) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) { s.render(w, tmpl, map[string]any{}) }
+	return func(w http.ResponseWriter, r *http.Request) { s.render(w, r, tmpl, map[string]any{}) }
 }
 
 func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
 	pass := r.FormValue("password")
 	if !strings.Contains(email, "@") {
-		s.render(w, signupPage, map[string]any{"Error": "Enter a valid email."})
+		s.render(w, r, signupPage, map[string]any{"Error": "Enter a valid email."})
 		return
 	}
 	if err := ValidPassword(pass); err != nil {
-		s.render(w, signupPage, map[string]any{"Error": err.Error()})
+		s.render(w, r, signupPage, map[string]any{"Error": err.Error()})
 		return
 	}
 	u, err := s.store.CreateUser(email, HashPassword(pass))
 	if err != nil {
-		s.render(w, signupPage, map[string]any{"Error": err.Error()})
+		s.render(w, r, signupPage, map[string]any{"Error": err.Error()})
 		return
 	}
 	s.setSession(w, u.ID)
@@ -132,13 +167,37 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
-	u := s.store.UserByEmail(email)
-	if u == nil || !CheckPassword(r.FormValue("password"), u.PassHash) {
-		s.render(w, loginPage, map[string]any{"Error": "Email or password is wrong."})
+	key := clientIP(r) + "|" + email
+	if s.throttle.blocked(key) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		s.render(w, r, loginPage, map[string]any{"Error": "Too many attempts. Wait a minute and try again."})
 		return
 	}
+	u := s.store.UserByEmail(email)
+	if u == nil || !CheckPassword(r.FormValue("password"), u.PassHash) {
+		s.throttle.fail(key)
+		s.render(w, r, loginPage, map[string]any{"Error": "Email or password is wrong."})
+		return
+	}
+	s.throttle.reset(key)
 	s.setSession(w, u.ID)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// clientIP is the best-effort source address for throttling. Behind a proxy,
+// terminate TLS and set X-Forwarded-For; this reads the leftmost value.
+func clientIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		if i := strings.IndexByte(xff, ','); i > 0 {
+			return strings.TrimSpace(xff[:i])
+		}
+		return strings.TrimSpace(xff)
+	}
+	host := r.RemoteAddr
+	if i := strings.LastIndexByte(host, ':'); i > 0 {
+		host = host[:i]
+	}
+	return host
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +209,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) newTarget(w http.ResponseWriter, r *http.Request, u *User) {
-	s.render(w, newTargetPage, map[string]any{"User": u})
+	s.render(w, r, newTargetPage, map[string]any{"User": u})
 }
 
 func (s *Server) createTarget(w http.ResponseWriter, r *http.Request, u *User) {
@@ -158,7 +217,7 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request, u *User) {
 	base := strings.TrimSpace(r.FormValue("base_url"))
 	host, err := hostOf(base, os.Getenv("TRUSTPROOF_ALLOW_PRIVATE") == "1")
 	if err != nil {
-		s.render(w, newTargetPage, map[string]any{"User": u, "Error": err.Error()})
+		s.render(w, r, newTargetPage, map[string]any{"User": u, "Error": err.Error()})
 		return
 	}
 	if name == "" {
@@ -166,7 +225,7 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	t, err := s.store.CreateTarget(u.ID, name, base, host)
 	if err != nil {
-		s.render(w, newTargetPage, map[string]any{"User": u, "Error": err.Error()})
+		s.render(w, r, newTargetPage, map[string]any{"User": u, "Error": err.Error()})
 		return
 	}
 	http.Redirect(w, r, "/targets/"+t.ID, http.StatusSeeOther)
@@ -186,7 +245,7 @@ func (s *Server) targetDetail(w http.ResponseWriter, r *http.Request, u *User) {
 		http.NotFound(w, r)
 		return
 	}
-	s.render(w, targetPage, map[string]any{"User": u, "T": t, "Reports": s.store.ReportsOf(u.ID, t.ID),
+	s.render(w, r, targetPage, map[string]any{"User": u, "T": t, "Reports": s.store.ReportsOf(u.ID, t.ID),
 		"WellKnown": WellKnownPath, "Paystack": s.pay.Configured()})
 }
 
@@ -208,7 +267,7 @@ func (s *Server) verifyTarget(w http.ResponseWriter, r *http.Request, u *User) {
 	if err != nil {
 		msg = err.Error()
 	}
-	s.render(w, targetPage, map[string]any{"User": u, "T": t, "Reports": s.store.ReportsOf(u.ID, t.ID),
+	s.render(w, r, targetPage, map[string]any{"User": u, "T": t, "Reports": s.store.ReportsOf(u.ID, t.ID),
 		"WellKnown": WellKnownPath, "Paystack": s.pay.Configured(), "VerifyError": msg})
 }
 
@@ -220,7 +279,7 @@ func (s *Server) scanTarget(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	fail := func(msg string) {
-		s.render(w, targetPage, map[string]any{"User": u, "T": t, "Reports": s.store.ReportsOf(u.ID, t.ID),
+		s.render(w, r, targetPage, map[string]any{"User": u, "T": t, "Reports": s.store.ReportsOf(u.ID, t.ID),
 			"WellKnown": WellKnownPath, "Paystack": s.pay.Configured(), "ScanError": msg})
 	}
 	if !t.Verified {
@@ -275,7 +334,10 @@ func (s *Server) viewReport(w http.ResponseWriter, r *http.Request, u *User) {
 	w.Write(b)
 }
 
-func (s *Server) render(w http.ResponseWriter, name string, data map[string]any) {
+func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, data map[string]any) {
+	if _, ok := data["CSRF"]; !ok {
+		data["CSRF"] = csrfToken(r)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := pages.ExecuteTemplate(w, name, data); err != nil {
 		http.Error(w, err.Error(), 500)

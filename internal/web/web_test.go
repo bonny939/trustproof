@@ -117,3 +117,48 @@ type cookieJar struct{ c []*http.Cookie }
 
 func (j *cookieJar) SetCookies(_ *url.URL, cookies []*http.Cookie) { j.c = append(j.c, cookies...) }
 func (j *cookieJar) Cookies(_ *url.URL) []*http.Cookie             { return j.c }
+
+func TestCSRFProtection(t *testing.T) {
+	dir := t.TempDir()
+	st, _ := OpenStore(dir)
+	srv := NewServer(st, "http://localhost", false)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	jar := &cookieJar{}
+	client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client.PostForm(ts.URL+"/signup", map[string][]string{"email": {"c@d.e"}, "password": {"longenoughpw"}})
+	// A state-changing POST without a CSRF token must be refused.
+	resp, _ := client.PostForm(ts.URL+"/targets", map[string][]string{"name": {"x"}, "base_url": {"https://a.test"}})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("POST without CSRF should be 403, got %d", resp.StatusCode)
+	}
+	// With the session's token it succeeds.
+	var tok string
+	for _, s := range st.d.Sessions {
+		tok = s.CSRF
+	}
+	resp2, _ := client.PostForm(ts.URL+"/targets", map[string][]string{"csrf": {tok}, "name": {"x"}, "base_url": {"https://a.test"}})
+	if resp2.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST with CSRF should redirect (303), got %d", resp2.StatusCode)
+	}
+}
+
+func TestLoginThrottle(t *testing.T) {
+	dir := t.TempDir()
+	st, _ := OpenStore(dir)
+	st.CreateUser("t@h.r", HashPassword("longenoughpw"))
+	srv := NewServer(st, "http://localhost", false)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var lastBlocked bool
+	for i := 0; i < 12; i++ {
+		resp, _ := client.PostForm(ts.URL+"/login", map[string][]string{"email": {"t@h.r"}, "password": {"wrongpass00"}})
+		if resp.StatusCode == http.StatusTooManyRequests {
+			lastBlocked = true
+		}
+	}
+	if !lastBlocked {
+		t.Fatal("repeated failed logins should eventually be throttled (429)")
+	}
+}

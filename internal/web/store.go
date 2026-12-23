@@ -67,6 +67,7 @@ type Report struct {
 type Session struct {
 	ID      string    `json:"id"`
 	UserID  string    `json:"user_id"`
+	CSRF    string    `json:"csrf"`
 	Expires time.Time `json:"expires"`
 }
 
@@ -180,7 +181,7 @@ func (s *Store) SetPlan(uid string, p Plan) error {
 func (s *Store) NewSession(uid string) (*Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sess := &Session{ID: id() + id(), UserID: uid, Expires: time.Now().UTC().Add(7 * 24 * time.Hour)}
+	sess := &Session{ID: id() + id(), UserID: uid, CSRF: id() + id(), Expires: time.Now().UTC().Add(7 * 24 * time.Hour)}
 	s.d.Sessions[sess.ID] = sess
 	return sess, s.flush()
 }

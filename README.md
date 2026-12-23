@@ -236,7 +236,11 @@ Webhook events are rejected unless their `x-paystack-signature` HMAC-SHA512 is
 valid, so a forged POST cannot upgrade an account. Without keys set, the app runs
 normally on the free plan and the upgrade buttons are hidden.
 
+Security built in: PBKDF2 password hashing, HttpOnly SameSite=Lax session
+cookies, CSRF tokens on every state-changing form, failed-login throttling, and
+webhook signature verification. Server-side scans are gated on domain-ownership
+verification and refuse private or loopback hosts.
+
 This is a running MVP foundation. Before production it needs your Paystack
-merchant keys, a real database in place of the JSON store, and the usual
-hardening (CSRF tokens on state-changing forms, rate limiting, TLS termination,
-and a review of session handling).
+merchant keys, a real database in place of the JSON store, TLS termination
+(set --secure-cookies behind HTTPS), and a review for your own deployment.

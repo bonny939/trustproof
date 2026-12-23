@@ -43,7 +43,7 @@ code{background:#eef2f7;padding:1px 5px;border-radius:5px;font-size:13px}
 </style></head><body>
 <header><div class="wrap bar"><div class="brand">Trust<b>Proof</b></div><nav class="row sm">
 {{if .User}}<a href="/">Dashboard</a><a href="/billing">Plan: {{.User.Plan}}</a>
-<form method="post" action="/logout" style="margin:0"><button class="btn ghost">Sign out</button></form>
+<form method="post" action="/logout" style="margin:0"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn ghost">Sign out</button></form>
 {{else}}<a href="/login">Sign in</a><a href="/signup">Sign up</a>{{end}}
 </nav></div></header><main><div class="wrap">{{end}}
 {{define "layout_bot"}}</div></main></body></html>{{end}}
@@ -81,7 +81,7 @@ code{background:#eef2f7;padding:1px 5px;border-radius:5px;font-size:13px}
 
 {{define "newtarget"}}{{template "layout_top" .}}
 <div class="card"><h1>Add a target</h1>{{if .Error}}<div class="err">{{.Error}}</div>{{end}}
-<form method="post" action="/targets"><label>Name</label><input name="name" placeholder="SACCO Standard (staging)">
+<form method="post" action="/targets"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Name</label><input name="name" placeholder="SACCO Standard (staging)">
 <label>Base URL</label><input name="base_url" type="url" placeholder="https://staging.example.com" required>
 <p class="sm mut">You will prove you control this host before any server-side scan runs.</p>
 <p><button class="btn">Add target</button></p></form></div>
@@ -96,12 +96,12 @@ code{background:#eef2f7;padding:1px 5px;border-radius:5px;font-size:13px}
 {{if .VerifyError}}<div class="err">{{.VerifyError}}</div>{{end}}
 <p class="sm">Publish this token on the target host, then verify:</p>
 <p><code>{{.WellKnown}}</code></p><p>containing:</p><p><code>{{.T.VerifyTok}}</code></p>
-<form method="post" action="/targets/{{.T.ID}}/verify"><button class="btn">Verify now</button></form></div>{{end}}
+<form method="post" action="/targets/{{.T.ID}}/verify"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn">Verify now</button></form></div>{{end}}
 
 <div class="card"><h2>Upload a signed bundle</h2>
 <p class="sm mut">Ran the CLI yourself? Upload the bundle it produced. The signature and every file hash are checked here before it is stored.</p>
 {{if .UploadError}}<div class="err">{{.UploadError}}</div>{{end}}
-<form method="post" action="/targets/{{.T.ID}}/upload" enctype="multipart/form-data">
+<form method="post" action="/targets/{{.T.ID}}/upload" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <div class="row"><div><label class="sm">evidence.json</label><input type="file" name="evidence.json" required></div>
 <div><label class="sm">report.html</label><input type="file" name="report.html" required></div></div>
 <div class="row"><div><label class="sm">results.sarif</label><input type="file" name="results.sarif" required></div>
@@ -113,7 +113,7 @@ code{background:#eef2f7;padding:1px 5px;border-radius:5px;font-size:13px}
 {{if .T.Verified}}<div class="card"><h2>Run a scan here</h2>
 <p class="sm mut">TrustProof runs read-only authorization and posture tests from the server against this verified host. Paste the policy (write tests stay on the self-hosted runner you control).</p>
 {{if .ScanError}}<div class="err">{{.ScanError}}</div>{{end}}
-<form method="post" action="/targets/{{.T.ID}}/scan"><label>Policy (YAML)</label>
+<form method="post" action="/targets/{{.T.ID}}/scan"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Policy (YAML)</label>
 <textarea name="policy" required placeholder="target:&#10;  base_url: {{.T.BaseURL}}&#10;identities: ...&#10;operations: ..."></textarea>
 <p><button class="btn">Run scan</button></p></form></div>
 {{else}}<div class="card mut sm">Verify ownership to enable server-side scanning.</div>{{end}}

@@ -2,12 +2,13 @@ package web
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"time"
 )
 
 func (s *Server) billing(w http.ResponseWriter, r *http.Request, u *User) {
-	s.render(w, billingPage, map[string]any{"User": u, "Paystack": s.pay.Configured(),
+	s.render(w, r, billingPage, map[string]any{"User": u, "Paystack": s.pay.Configured(),
 		"Limits": limitsView()})
 }
 
@@ -18,7 +19,7 @@ func (s *Server) checkout(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	if !s.pay.Configured() {
-		s.render(w, billingPage, map[string]any{"User": u, "Paystack": false, "Limits": limitsView(),
+		s.render(w, r, billingPage, map[string]any{"User": u, "Paystack": false, "Limits": limitsView(),
 			"Error": "Billing is not configured on this server yet (no Paystack keys set)."})
 		return
 	}
@@ -26,7 +27,7 @@ func (s *Server) checkout(w http.ResponseWriter, r *http.Request, u *User) {
 	defer cancel()
 	authURL, _, err := s.pay.Initialize(ctx, u.Email, plan, s.baseURL+"/billing/callback")
 	if err != nil {
-		s.render(w, billingPage, map[string]any{"User": u, "Paystack": true, "Limits": limitsView(),
+		s.render(w, r, billingPage, map[string]any{"User": u, "Paystack": true, "Limits": limitsView(),
 			"Error": "Could not start checkout: " + err.Error()})
 		return
 	}
@@ -54,14 +55,10 @@ func (s *Server) billingCallback(w http.ResponseWriter, r *http.Request, u *User
 // webhook receives Paystack events. The signature is verified before any plan
 // change, so a forged POST cannot upgrade an account.
 func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
-	body := make([]byte, 0, 1<<16)
-	buf := make([]byte, 4096)
-	for {
-		n, err := r.Body.Read(buf)
-		body = append(body, buf[:n]...)
-		if err != nil || len(body) > 1<<20 {
-			break
-		}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
+		return
 	}
 	if !s.pay.VerifyWebhook(r.Header.Get("x-paystack-signature"), body) {
 		http.Error(w, "bad signature", http.StatusUnauthorized)

@@ -21,7 +21,7 @@ func (s *Server) uploadEvidence(w http.ResponseWriter, r *http.Request, u *User)
 		return
 	}
 	fail := func(msg string) {
-		s.render(w, targetPage, map[string]any{"User": u, "T": t, "Reports": s.store.ReportsOf(u.ID, t.ID),
+		s.render(w, r, targetPage, map[string]any{"User": u, "T": t, "Reports": s.store.ReportsOf(u.ID, t.ID),
 			"WellKnown": WellKnownPath, "Paystack": s.pay.Configured(), "UploadError": msg})
 	}
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
