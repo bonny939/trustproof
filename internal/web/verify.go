@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"github.com/bonny939/trustproof/internal/netx"
 	"io"
 	"net"
 	"net/http"
@@ -21,7 +22,13 @@ const WellKnownPath = "/.well-known/trustproof-verify.txt"
 // be scanned from the server. No redirects are followed, so the check cannot be
 // bounced to another host.
 func VerifyOwnership(ctx context.Context, t *Target) (bool, error) {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	if !allowPrivate() {
+		tr.Proxy = nil
+		tr.DialContext = netx.Dialer(true).DialContext
+	}
 	client := &http.Client{
+		Transport:     tr,
 		Timeout:       15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
@@ -62,7 +69,7 @@ func hostOf(baseURL string, allowPrivate bool) (string, error) {
 		if host == "localhost" || strings.HasSuffix(host, ".local") {
 			return "", fmt.Errorf("private or local hosts are not allowed on the hosted service")
 		}
-		if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
+		if ip := net.ParseIP(host); ip != nil && netx.Internal(ip) {
 			return "", fmt.Errorf("private or loopback addresses are not allowed")
 		}
 	}

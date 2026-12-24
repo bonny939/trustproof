@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"trustproof/internal/door"
-	"trustproof/internal/policy"
-	"trustproof/internal/posture"
+	"github.com/bonny939/trustproof/internal/door"
+	"github.com/bonny939/trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/posture"
 )
 
 type Verdict string
@@ -51,17 +51,20 @@ type Test struct {
 }
 
 type Evidence struct {
-	At       string `json:"at"`
-	Method   string `json:"method"`
-	URL      string `json:"url"`
-	Body     string `json:"request_body,omitempty"`
-	Status   int    `json:"status"`
-	SHA256   string `json:"response_sha256"`
-	Excerpt  string `json:"response_excerpt,omitempty"`
-	TookMS   int64  `json:"took_ms"`
-	ReadBack string `json:"read_back,omitempty"`
-	Shot     string `json:"screenshot,omitempty"`
-	OnScreen bool   `json:"marker_on_screen,omitempty"`
+	At     string `json:"at"`
+	Method string `json:"method"`
+	URL    string `json:"url"`
+	Body   string `json:"request_body,omitempty"`
+	// Extra holds the headers a bypass added. They are part of the proof and
+	// never credentials.
+	Extra    map[string]string `json:"request_headers,omitempty"`
+	Status   int               `json:"status"`
+	SHA256   string            `json:"response_sha256"`
+	Excerpt  string            `json:"response_excerpt,omitempty"`
+	TookMS   int64             `json:"took_ms"`
+	ReadBack string            `json:"read_back,omitempty"`
+	Shot     string            `json:"screenshot,omitempty"`
+	OnScreen bool              `json:"marker_on_screen,omitempty"`
 }
 
 type Options struct {
@@ -103,6 +106,7 @@ type runner struct {
 	tainted map[string]bool
 	// foreignSeen dedups cross-tenant-reference findings per identity/op/record.
 	foreignSeen map[string]bool
+	skipped     []string // checks that could not run
 }
 
 func urlEscape(s string) string { return url.PathEscape(s) }
@@ -156,6 +160,13 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 			return nil, fmt.Errorf("%s: %w", op.Name, err)
 		}
 	}
+	if !o.NoConfirm {
+		o.Log("Confirming that findings reproduce")
+		x.confirm(ctx)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
 	// Anything that destroys records goes last.
 	sort.SliceStable(writes, func(i, j int) bool { return !writes[i].Destructive && writes[j].Destructive })
 	for _, op := range writes {
@@ -179,7 +190,9 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 	}
 	if o.Writes && len(p.Workflows) > 0 {
 		o.Log("Running multi-step workflow checks")
-		x.runWorkflows(ctx)
+		if err := x.runWorkflows(ctx); err != nil {
+			return nil, err
+		}
 	}
 	if o.Bypass {
 		o.Log("Running the bypass battery on refusals that held")
@@ -192,11 +205,15 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 	}
 	if len(p.Reachability) > 0 {
 		o.Log("Checking service reachability and segmentation")
-		x.runReachability(ctx)
+		if err := x.runReachability(ctx); err != nil {
+			return nil, err
+		}
 	}
-	if !o.NoConfirm {
-		o.Log("Confirming findings reproduce")
-		x.confirm(ctx)
+	if !o.Writes && len(p.Workflows) > 0 {
+		x.skipped = append(x.skipped, "workflows: they change data, and --allow-writes was not given")
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err() // a cancelled run must never look like a clean one
 	}
 	run.Finished = time.Now().UTC()
 	run.Tests = x.tests
@@ -204,6 +221,7 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 		t.ID = fmt.Sprintf("T%04d", i+1)
 	}
 	run.Requests = x.c.Sent
+	run.Skipped = append(append(run.Skipped, x.skipped...), x.c.Notes()...)
 	if o.Capture != nil {
 		x.capture(run)
 	}
@@ -212,7 +230,7 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 		if err != nil {
 			return nil, fmt.Errorf("posture checks failed: %w", err)
 		}
-		run.Posture = pf
+		run.Posture = append(run.Posture, pf...)
 	}
 	return run, nil
 }
@@ -239,7 +257,7 @@ func (x *runner) capture(run *Run) {
 			marker = rec.Canary
 		}
 		x.o.Log("Capturing screenshot: " + t.Operation + " as " + t.Identity)
-		png, onScreen, err := x.o.Capture(t.Identity, t.Door, url, x.c.AuthFor(t.Identity), marker)
+		png, onScreen, err := x.o.Capture(t.Identity, t.Door, url, x.c.PlainAuth(t.Identity), marker)
 		if err != nil {
 			t.Evidence.ReadBack = "screenshot failed: " + err.Error()
 			continue

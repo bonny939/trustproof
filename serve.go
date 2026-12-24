@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"trustproof/internal/web"
+	"github.com/bonny939/trustproof/internal/web"
 )
 
 // serve runs the hosted TrustProof application: accounts, targets with
@@ -18,7 +18,8 @@ import (
 //
 // Paystack keys come from the environment, never the command line:
 //
-//	PAYSTACK_SECRET_KEY, PAYSTACK_PUBLIC_KEY, optional PAYSTACK_CURRENCY (KES).
+//	PAYSTACK_SECRET_KEY, PAYSTACK_PUBLIC_KEY, optional PAYSTACK_CURRENCY (USD),
+//	PAYSTACK_PLAN_PRO and PAYSTACK_PLAN_TEAM (see DEPLOY.md).
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", ":8080", "address to listen on")
@@ -41,6 +42,8 @@ func serve(args []string) error {
 		Addr:              *addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       2 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
 	}
 	fmt.Fprintf(os.Stderr, "TrustProof serving on %s (data in %s)\n", *addr, *dataDir)
 	if web.NewPaystack().Configured() {

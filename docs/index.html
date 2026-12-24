@@ -167,26 +167,6 @@ h2{font-size:34px;line-height:1.12;letter-spacing:-.02em;font-weight:800;margin:
 .tier .btn{margin-top:16px;width:100%;justify-content:center}
 .tier .sub{font-size:12px;color:var(--faint);margin:-6px 0 0}
 /* pay modal */
-.modal{position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;padding:20px;
-  background:rgba(3,5,9,.72);backdrop-filter:blur(6px)}
-.modal.open{display:flex}
-.modal .box{width:100%;max-width:430px;background:linear-gradient(180deg,var(--panel2),var(--panel));
-  border:1px solid var(--line2);border-radius:18px;padding:26px;box-shadow:0 40px 100px -30px rgba(0,0,0,.85);position:relative}
-.modal h3{margin:0 0 4px;font-size:20px}
-.modal .x{position:absolute;top:16px;right:18px;color:var(--faint);cursor:pointer;font-size:20px;line-height:1;background:none;border:0}
-.modal label{display:block;font-size:12px;color:var(--soft);margin:16px 0 6px;font-weight:600}
-.modal input[type=email]{width:100%;padding:12px 14px;border-radius:10px;border:1px solid var(--line2);
-  background:rgba(255,255,255,.03);color:var(--ink);font-size:14px;font-family:var(--sans)}
-.modal input[type=email]:focus{outline:none;border-color:var(--indigo)}
-.plans{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
-.plan-opt{border:1px solid var(--line2);border-radius:12px;padding:13px;cursor:pointer;transition:border-color .15s,background .15s}
-.plan-opt.sel{border-color:var(--cyan);background:rgba(52,215,196,.08)}
-.plan-opt .pn{font-weight:700;font-size:14px}
-.plan-opt .pp{font-family:var(--mono);font-size:13px;color:var(--cyan);margin-top:3px}
-.plan-opt .px{font-size:11px;color:var(--faint)}
-.modal .err{color:var(--bad);font-size:12.5px;margin-top:10px;min-height:16px}
-.modal .pay{margin-top:16px;width:100%;justify-content:center}
-.modal .secure{text-align:center;font-size:11px;color:var(--faint);margin-top:12px}
 
 /* llm band */
 .band{border:1px solid var(--line2);border-radius:20px;padding:36px;background:
@@ -238,7 +218,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
         <a class="btn ghost" href="https://github.com/bonny939/trustproof/blob/main/docs/quickstart.md">Read the quickstart</a>
       </div>
       <div class="note">
-        <span><span class="tick">&#10003;</span> No false positives to triage</span>
+        <span><span class="tick">&#10003;</span> Findings checked against a control</span>
         <span><span class="tick">&#10003;</span> Signed, reproducible proof</span>
         <span><span class="tick">&#10003;</span> Zero dependencies</span>
       </div>
@@ -271,7 +251,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
 <section><div class="wrap">
   <div class="reveal"><p class="eyebrow">Capabilities</p><h2>The full authorization attack surface, with proof.</h2></div>
   <div class="grid g3" style="margin-top:28px">
-    <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 4-3 7-7 8-4-1-7-4-7-8V7z"/></svg></div><h3>BOLA &amp; IDOR</h3><p>Cross-user and cross-tenant object access, confirmed with canary markers so there is nothing false to triage.</p></div>
+    <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 4-3 7-7 8-4-1-7-4-7-8V7z"/></svg></div><h3>BOLA &amp; IDOR</h3><p>Cross-user and cross-tenant object access, confirmed with canary markers so there is far less to triage.</p></div>
     <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/></svg></div><h3>BFLA</h3><p>Role-to-function checks, including HTTP method flipping and forced browsing to privileged routes.</p></div>
     <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 8l9-5 9 5"/></svg></div><h3>BOPLA / mass assignment</h3><p>Injects server-controlled properties like <code>role</code> and <code>tenant_id</code> on writes and confirms via read-back.</p></div>
     <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/></svg></div><h3>Tenant isolation</h3><p>Tenant-key spoofing (CWE-639): names the victim tenant in <code>X-Tenant-ID</code> to catch request-scoped data.</p></div>
@@ -314,12 +294,12 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
 </div></section>
 
 <section id="pricing"><div class="wrap">
-  <div class="reveal"><p class="eyebrow">Editions</p><h2>The CLI is free. You charge for running it, standing behind it, and doing the work.</h2></div>
+  <div class="reveal"><p class="eyebrow">Editions</p><h2>The CLI is free. Pay when you want us to run it, support it or do the testing for you.</h2></div>
   <div class="tiers">
     <div class="tier reveal"><div class="ed">Community</div><h3>Open source</h3><div class="price">Free</div><p>The full engine, every tactic, SARIF, signed evidence, reproduce.sh. Self-hosted.</p><a class="btn ghost" href="https://github.com/bonny939/trustproof">Get it on GitHub</a></div>
-    <div class="tier feat reveal"><div class="ed">Cloud / Team</div><h3>Hosted</h3><div class="price">From $49<span style="font-size:13px;color:var(--faint)">/mo</span></div><p style="margin-top:10px">Scheduled scans, run history, dashboards, team seats, findings into your tracker.</p><button class="btn primary" type="button" onclick="openPay()">Subscribe</button></div>
-    <div class="tier reveal"><div class="ed">Enterprise</div><h3>Licensed</h3><div class="price">Let's talk</div><p>Commercial license, SSO/SAML, on-prem, audit logging, priority support, SLA.</p><a class="btn ghost" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20Enterprise%20enquiry">Contact us</a></div>
-    <div class="tier reveal"><div class="ed">Assessments</div><h3>Done for you</h3><div class="price">From $2,500</div><p>We test your app and deliver a signed report your auditors accept.</p><a class="btn ghost" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20assessment%20request">Request a quote</a></div>
+    <div class="tier feat reveal"><div class="ed">Cloud / Team</div><h3>Hosted</h3><div class="price">From $49<span style="font-size:13px;color:var(--faint)">/mo</span></div><p style="margin-top:10px">We scan the sites you have verified and keep your signed reports and run history.</p><!-- When the hosted app is live, link this to https://app.trustproof.dev/signup --><a class="btn primary" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20Cloud%20early%20access">Request early access</a></div>
+    <div class="tier reveal"><div class="ed">Enterprise</div><h3>Licensed</h3><div class="price">Let's talk</div><p>Commercial license, on-prem install and priority support.</p><a class="btn ghost" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20Enterprise%20enquiry">Contact us</a></div>
+    <div class="tier reveal"><div class="ed">Assessments</div><h3>Done for you</h3><div class="price">From $2,500</div><p>We test your app and deliver a signed report you can hand to your auditors.</p><a class="btn ghost" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20assessment%20request">Request a quote</a></div>
   </div>
   <div class="reveal" style="margin-top:20px"><a class="btn ghost" href="https://github.com/bonny939/trustproof/blob/main/COMMERCIAL.md">Commercial use, hosting &amp; support</a></div>
 </div></section>
@@ -340,63 +320,13 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
   <div class="warn">Only test systems you own or have written permission to test.</div>
 </div></footer>
 
-<div class="modal" id="paymodal" role="dialog" aria-modal="true" aria-label="Subscribe to TrustProof Cloud">
-  <div class="box">
-    <button class="x" type="button" onclick="closePay()" aria-label="Close">&times;</button>
-    <h3>Subscribe to TrustProof Cloud</h3>
-    <p class="sub">Pick a plan and pay securely with card or mobile money.</p>
-    <label>Work email</label>
-    <input type="email" id="payemail" placeholder="you@company.com" autocomplete="email">
-    <label>Plan</label>
-    <div class="plans">
-      <div class="plan-opt sel" data-plan="pro" onclick="selectPlan('pro')"><div class="pn">Pro</div><div class="pp">$49<span class="px">/mo</span></div><div class="px">solo and small teams</div></div>
-      <div class="plan-opt" data-plan="team" onclick="selectPlan('team')"><div class="pn">Team</div><div class="pp">$199<span class="px">/mo</span></div><div class="px">growing teams</div></div>
-    </div>
-    <div class="err" id="payerr"></div>
-    <button class="btn primary pay" type="button" onclick="doPay()">Pay with Paystack</button>
-    <div class="secure">Secured by Paystack &middot; international cards</div>
-  </div>
-</div>
-
-<script src="https://js.paystack.co/v1/inline.js"></script>
-<script>
-(function(){
-  // Public key only (safe to expose; it can only direct payments TO the account).
-  // Swap pk_test for your pk_live key at launch. Access provisioning happens via
-  // the hosted app's Paystack webhook (trustproof serve) once it is deployed.
-  var TP_KEY='pk_test_e079e3cc59e5a36b194ef05b41a8e807813cc74e';
-  var PLANS={pro:{amount:4900,name:'TrustProof Cloud - Pro'},team:{amount:19900,name:'TrustProof Cloud - Team'}}; // USD cents: $49, $199
-  var picked='pro';
-  window.openPay=function(){document.getElementById('payerr').textContent='';document.getElementById('paymodal').classList.add('open');setTimeout(function(){document.getElementById('payemail').focus()},50)};
-  window.closePay=function(){document.getElementById('paymodal').classList.remove('open')};
-  window.selectPlan=function(p){picked=p;document.querySelectorAll('.plan-opt').forEach(function(e){e.classList.toggle('sel',e.getAttribute('data-plan')===p)})};
-  window.doPay=function(){
-    var email=(document.getElementById('payemail').value||'').trim();
-    var err=document.getElementById('payerr');
-    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){err.textContent='Please enter a valid email.';return;}
-    if(typeof PaystackPop==='undefined'){err.textContent='Checkout is still loading, or blocked in this preview. Open the live site and try again.';return;}
-    err.textContent='';
-    var pl=PLANS[picked];
-    var h=PaystackPop.setup({
-      key:TP_KEY,email:email,amount:pl.amount,currency:'USD',
-      ref:'TP-'+picked.toUpperCase()+'-'+Date.now(),
-      metadata:{plan:picked,product:pl.name,custom_fields:[{display_name:'Plan',variable_name:'plan',value:picked}]},
-      callback:function(res){closePay();alert('Payment received. Reference: '+res.reference+'\nYou will get your TrustProof Cloud access by email shortly.');},
-      onClose:function(){}
-    });
-    h.openIframe();
-  };
-  document.getElementById('paymodal').addEventListener('click',function(e){if(e.target===this)closePay()});
-  document.addEventListener('keydown',function(e){if(e.key==='Escape')closePay()});
-})();
-</script>
 <script>
 (function(){
   // ---- live terminal ----
   var body=document.getElementById('termbody');
   if(body){
     var seq=[
-      {t:'prompt',x:'$ '},{t:'cmd',x:'trustproof run --policy policy.yml --bypass --sign key.key',nl:1},
+      {t:'prompt',x:'$ '},{t:'cmd',x:'trustproof run --policy policy.yml --key key.key',nl:1},
       {t:'dim',x:'  loading policy: 4 identities, 2 tenants, 42 operations',nl:1,d:260},
       {t:'dim',x:'  testing every operation as every identity ...',nl:1,d:320},
       {t:'ok', x:'  \u2713 tenant isolation held  token bound to tenant (CWE-639)',nl:1,d:300},

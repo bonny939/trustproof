@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"trustproof/internal/jwt"
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/jwt"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // runJWT tests whether the server actually verifies JWT bearer tokens. For each
@@ -18,6 +18,7 @@ import (
 // are read-only.
 func (x *runner) runJWT(ctx context.Context) {
 	for _, id := range x.p.People() {
+		x.c.Fresh(ctx, id.Name)
 		auth := x.c.AuthFor(id.Name)
 		token, hdr := bearer(auth)
 		if token == "" || !jwt.IsJWT(token) {

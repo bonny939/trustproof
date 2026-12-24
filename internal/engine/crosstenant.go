@@ -1,8 +1,8 @@
 package engine
 
 import (
-	"trustproof/internal/door"
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/door"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // foreignLeaks looks for a different tenant's records embedded in a reply the
@@ -26,6 +26,9 @@ func (x *runner) foreignLeaks(d string, op policy.Operation, id policy.Identity,
 		if requested != nil && other.Name == requested.Name {
 			continue
 		}
+		if x.maySee(id, other) {
+			continue // support staff and platform admins may see several tenants
+		}
 		if !contains(rep, other.Canary) || echoed(rep, other.Canary) {
 			continue
 		}
@@ -43,4 +46,18 @@ func (x *runner) foreignLeaks(d string, op policy.Operation, id policy.Identity,
 			" (nested cross-tenant data leak)", nil)
 		x.tests = append(x.tests, t)
 	}
+}
+
+// maySee reports whether the policy lets this user read the record through any
+// read or list operation.
+func (x *runner) maySee(id policy.Identity, r *policy.Record) bool {
+	for _, op := range x.p.Operations {
+		if op.Kind != "read" && op.Kind != "list" || op.On != r.Type {
+			continue
+		}
+		if ok, _ := x.p.Decide(id, op.Name, r); ok {
+			return true
+		}
+	}
+	return false
 }

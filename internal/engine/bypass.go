@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"trustproof/internal/bypass"
-	"trustproof/internal/door"
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/bypass"
+	"github.com/bonny939/trustproof/internal/door"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // runBypass takes every API refusal that held with a real control behind it and
@@ -48,11 +48,17 @@ func (x *runner) runBypass(ctx context.Context) {
 			}
 		}
 		for _, a := range attempts {
-			dedup := t.Operation + "|" + t.Record + "|" + t.Identity + "|" + a.Technique
+			// Without --allow-writes, never send a verb that could change data,
+			// on production or anywhere else.
+			if !x.o.Writes && !safeMethod(a.Method) && !strings.EqualFold(a.Method, op.HTTP.Method) {
+				continue
+			}
+			dedup := t.Operation + "|" + t.Record + "|" + t.Identity + "|" + a.Technique + "|" + a.Method + "|" + a.Path + "|" + fmt.Sprint(a.Body, a.Headers)
 			if seen[dedup] {
 				continue
 			}
 			seen[dedup] = true
+			x.c.Fresh(ctx, id.Name)
 			rep, err := x.c.Raw(ctx, a.Method, a.Path, a.Body, mergeHeaders(x.c.AuthFor(id.Name), a.Headers), op.RefusedStatus)
 			if err != nil || rep == nil {
 				continue
@@ -75,6 +81,7 @@ func (x *runner) recordBypass(op *policy.Operation, id policy.Identity, rec *pol
 		Tenant: id.Tenant, Record: rec.Name, Relation: policy.Relation(id, rec), Expected: "refuse",
 		Technique: a.Technique}
 	t.Evidence = x.evidence(rep, rec.Canary)
+	t.Evidence.Extra = a.Headers
 	breach(t, "read", "the direct request was refused, but the "+a.Technique+" bypass returned the record's private marker ("+a.Explain+")", nil)
 	x.tests = append(x.tests, t)
 }
@@ -115,6 +122,15 @@ func (x *runner) tenantID(tenant string) string {
 		}
 	}
 	return ""
+}
+
+// safeMethod reports whether a method only reads.
+func safeMethod(m string) bool {
+	switch strings.ToUpper(m) {
+	case "GET", "HEAD", "OPTIONS":
+		return true
+	}
+	return false
 }
 
 func mergeHeaders(a, b map[string]string) map[string]string {

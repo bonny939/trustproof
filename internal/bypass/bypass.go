@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"strings"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // Attempt is one transformed request to try as the attacker identity.
@@ -83,7 +83,7 @@ func Variants(op policy.Operation, r *policy.Record, ownID string) []Attempt {
 	//    that leaks it is a real finding, not noise.
 	if id := recordID(r); id != "" {
 		for _, w := range []string{"*", "%25", "0", "null"} {
-			wild := strings.Replace(victim, id, w, 1)
+			wild := replaceLast(victim, id, w)
 			if wild != victim {
 				out = append(out, Attempt{"wildcard-id:" + w, "the id may be treated as a filter, returning records the caller does not own", base, wild, nil, nil})
 			}
@@ -101,7 +101,7 @@ func Variants(op policy.Operation, r *policy.Record, ownID string) []Attempt {
 
 	// 5. Transforms that need a path the attacker may reach (their own record).
 	if ownID != "" && recordID(r) != "" {
-		ownPath := strings.Replace(victim, recordID(r), ownID, 1)
+		ownPath := replaceLast(victim, recordID(r), ownID)
 		vid := recordID(r)
 		for _, sep := range []string{"/../", "/%2e%2e/", "/..%2f"} {
 			out = append(out, Attempt{"path-traversal", "secondary-context traversal from an allowed path", base, ownPath + sep + vid, nil, nil})
@@ -111,6 +111,16 @@ func Variants(op policy.Operation, r *policy.Record, ownID string) []Attempt {
 		}
 	}
 	return out
+}
+
+// replaceLast swaps the last occurrence, because a short id such as 1 can also
+// appear earlier in the path, for example in /api/v1/.
+func replaceLast(s, old, with string) string {
+	i := strings.LastIndex(s, old)
+	if old == "" || i < 0 {
+		return s
+	}
+	return s[:i] + with + s[i+len(old):]
 }
 
 func isNumeric(s string) bool {

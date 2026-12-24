@@ -3,7 +3,7 @@ package bypass
 import (
 	"strings"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // TenantVariants builds tenant-key spoofing attempts (CWE-639: authorization

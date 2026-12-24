@@ -47,7 +47,7 @@ record canaries, permissions), then run:
 
 ```
 trustproof keygen --out key                       # once, to sign reports
-trustproof run --policy policy.yml --sign key.key --out report
+trustproof run --policy policy.yml --key key.key --out report
 ```
 
 You get `report/report.html`, `results.sarif` for CI, a signed evidence

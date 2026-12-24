@@ -4,15 +4,16 @@ import (
 	"context"
 	"crypto/subtle"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"trustproof/internal/engine"
-	"trustproof/internal/policy"
-	"trustproof/internal/report"
+	"github.com/bonny939/trustproof/internal/engine"
+	"github.com/bonny939/trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/report"
 )
 
 type Server struct {
@@ -22,16 +23,17 @@ type Server struct {
 	secure   bool   // set Secure on cookies (true behind HTTPS)
 	baseURL  string // public base URL, for payment callbacks
 	throttle *throttler
+	signups  *throttler
 }
 
 func NewServer(store *Store, baseURL string, secure bool) *Server {
 	s := &Server{store: store, pay: NewPaystack(), mux: http.NewServeMux(), secure: secure,
-		baseURL: strings.TrimRight(baseURL, "/"), throttle: newThrottler()}
+		baseURL: strings.TrimRight(baseURL, "/"), throttle: newThrottler(), signups: &throttler{hits: map[string][]time.Time{}, maxFails: 10, window: time.Hour}}
 	s.routes()
 	return s
 }
 
-func (s *Server) Handler() http.Handler { return s.logging(s.mux) }
+func (s *Server) Handler() http.Handler { return s.guard(s.mux) }
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
@@ -40,7 +42,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /signup", s.signup)
 	s.mux.HandleFunc("GET /login", s.page(loginPage, nil))
 	s.mux.HandleFunc("POST /login", s.login)
-	s.mux.HandleFunc("POST /logout", s.logout)
+	s.mux.HandleFunc("POST /logout", s.need(s.logout))
 	s.mux.HandleFunc("GET /targets/new", s.need(s.newTarget))
 	s.mux.HandleFunc("POST /targets", s.need(s.createTarget))
 	s.mux.HandleFunc("GET /targets/{id}", s.need(s.targetDetail))
@@ -51,13 +53,27 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /billing", s.need(s.billing))
 	s.mux.HandleFunc("GET /billing/checkout", s.need(s.checkout))
 	s.mux.HandleFunc("GET /billing/callback", s.need(s.billingCallback))
+	s.mux.HandleFunc("GET /billing/manage", s.need(s.manageBilling))
 	s.mux.HandleFunc("POST /billing/webhook", s.webhook)
 }
 
-func (s *Server) logging(h http.Handler) http.Handler {
+// maxRequest covers the largest upload, an evidence bundle.
+const maxRequest = 40 << 20
+
+// guard sets the headers every page needs and limits the size of a request.
+func (s *Server) guard(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d := w.Header()
+		d.Set("X-Content-Type-Options", "nosniff")
+		d.Set("X-Frame-Options", "DENY")
+		d.Set("Referrer-Policy", "same-origin")
+		d.Set("Cache-Control", "no-store")
+		d.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		if s.secure {
+			d.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequest)
 		h.ServeHTTP(w, r)
-		_ = time.Now()
 	})
 }
 
@@ -148,6 +164,11 @@ func (s *Server) page(tmpl string, _ any) http.HandlerFunc {
 func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
 	pass := r.FormValue("password")
+	if ip := clientIP(r); s.signups.blocked(ip) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		s.render(w, r, signupPage, map[string]any{"Error": "Too many new accounts from your network. Try again in an hour."})
+		return
+	}
 	if !strings.Contains(email, "@") {
 		s.render(w, r, signupPage, map[string]any{"Error": "Enter a valid email."})
 		return
@@ -161,6 +182,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, signupPage, map[string]any{"Error": err.Error()})
 		return
 	}
+	s.signups.fail(clientIP(r))
 	s.store.Audit("signup", u.ID, email+" from "+clientIP(r))
 	s.setSession(w, u.ID)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -187,23 +209,23 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// clientIP is the best-effort source address for throttling. Behind a proxy,
-// terminate TLS and set X-Forwarded-For; this reads the leftmost value.
+// clientIP is the source address used for throttling. X-Forwarded-For is
+// believed only when the connection comes from a proxy on this machine, and only
+// its last entry, which that proxy added. Anything earlier is the client's word.
 func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if i := strings.IndexByte(xff, ','); i > 0 {
-			return strings.TrimSpace(xff[:i])
-		}
-		return strings.TrimSpace(xff)
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
 	}
-	host := r.RemoteAddr
-	if i := strings.LastIndexByte(host, ':'); i > 0 {
-		host = host[:i]
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			return strings.TrimSpace(xff[strings.LastIndexByte(xff, ',')+1:])
+		}
 	}
 	return host
 }
 
-func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+func (s *Server) logout(w http.ResponseWriter, r *http.Request, _ *User) {
 	if c, err := r.Cookie(cookieName); err == nil {
 		s.store.DeleteSession(c.Value)
 	}
@@ -296,10 +318,8 @@ func (s *Server) scanTarget(w http.ResponseWriter, r *http.Request, u *User) {
 		fail("Policy problem: " + err.Error())
 		return
 	}
-	// The policy may only point at the verified host.
-	ph, err := hostOf(p.Target.BaseURL, os.Getenv("TRUSTPROOF_ALLOW_PRIVATE") == "1")
-	if err != nil || ph != t.Host {
-		fail("The policy's base_url host must match this verified target (" + t.Host + ").")
+	if err := lockDown(p, t.Host); err != nil {
+		fail("Policy problem: " + err.Error() + ".")
 		return
 	}
 	if err := s.store.BumpScan(u.ID); err != nil {
@@ -337,6 +357,9 @@ func (s *Server) viewReport(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Uploaded reports are somebody's HTML. The sandbox stops it from acting on
+	// this site with the reader's session.
+	w.Header().Set("Content-Security-Policy", "sandbox allow-popups; script-src 'none'")
 	w.Write(b)
 }
 

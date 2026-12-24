@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 func ratePolicy(url string) *policy.Policy {

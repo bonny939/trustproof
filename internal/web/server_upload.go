@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"trustproof/internal/report"
+	"github.com/bonny939/trustproof/internal/report"
 )
 
 // uploadEvidence is model 1: the customer runs the CLI themselves, then uploads

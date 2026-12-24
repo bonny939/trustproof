@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // A session-and-CSRF app: login returns a bearer token and a CSRF token and

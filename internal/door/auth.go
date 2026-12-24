@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // Reserved header keys that carry an identity's HMAC scheme from buildAuth to
@@ -28,6 +28,8 @@ const (
 	hmacTSHeader = "X-Tp-Hmac-Ts-Header"
 )
 
+var hmacKeys = []string{hmacSecret, hmacHeader, hmacAlgo, hmacTemplate, hmacPrefix, hmacTSHeader}
+
 func orElse(v, def string) string {
 	if v == "" {
 		return def
@@ -41,7 +43,7 @@ func (c *Client) oauthToken(ctx context.Context, id policy.Identity) (string, er
 	o := id.Auth.OAuth2
 	grant := orElse(o.Grant, "client_credentials")
 	form := url.Values{"grant_type": {grant}}
-	exp := func(s string) (string, error) { return policy.ExpandEnv(s) }
+	exp := c.p.Expand
 	for k, v := range map[string]string{"client_id": o.ClientID, "client_secret": o.ClientSecret, "scope": o.Scope} {
 		if v == "" {
 			continue
@@ -92,7 +94,7 @@ func signHMAC(headers map[string]string, method, addr string, body []byte) {
 	tmpl := headers[hmacTemplate]
 	prefix := headers[hmacPrefix]
 	tsHeader := headers[hmacTSHeader]
-	for _, k := range []string{hmacSecret, hmacHeader, hmacAlgo, hmacTemplate, hmacPrefix, hmacTSHeader} {
+	for _, k := range hmacKeys {
 		delete(headers, k)
 	}
 	path := addr

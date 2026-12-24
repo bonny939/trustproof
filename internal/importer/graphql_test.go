@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 func TestGraphQLIntrospectionDraftsPolicy(t *testing.T) {

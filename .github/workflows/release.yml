@@ -28,10 +28,10 @@ jobs:
           version: '~> v2'
           args: release --clean
         env:
-          # A fine-grained PAT with contents:write on the tap and bucket repos,
-          # stored as a secret, so the Homebrew/Scoop steps can push. Falls back
-          # to GITHUB_TOKEN (same-repo assets only) when unset.
-          GITHUB_TOKEN: ${{ secrets.GORELEASER_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional: a token with contents:write on the homebrew-tap and
+          # scoop-bucket repositories. Without it those two uploads are skipped.
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
       - name: Record archive hashes for provenance
         id: hash
         run: |

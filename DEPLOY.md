@@ -32,6 +32,8 @@ Environment, in `/etc/trustproof.env` (never commit this):
     PAYSTACK_SECRET_KEY=sk_live_xxx
     PAYSTACK_PUBLIC_KEY=pk_live_xxx
     PAYSTACK_CURRENCY=USD
+    PAYSTACK_PLAN_PRO=PLN_xxx
+    PAYSTACK_PLAN_TEAM=PLN_xxx
 
 systemd unit, `/etc/systemd/system/trustproof.service`:
 
@@ -62,10 +64,27 @@ Paystack: in the dashboard, set the webhook to
 `https://app.trustproof.dev/billing/webhook`. That is what upgrades a customer's
 plan after payment. Confirm USD is enabled on the account.
 
+Recurring billing: create two monthly plans in the Paystack dashboard, $49 (Pro)
+and $199 (Team), and put their plan codes in the two `PAYSTACK_PLAN_` settings.
+Checkout then starts a subscription that renews by itself, and customers cancel
+from their billing page. Without the codes, each payment buys one month and does
+not renew. A payment is accepted only if it is in `PAYSTACK_CURRENCY` and covers
+the price in `internal/web/billing.go`, so keep the two prices the same. Access
+stops three days after the last paid month ends.
+
+Before taking real money, make one payment and one cancellation with Paystack's
+test keys, then set the live keys. Rejected payments are recorded in `audit.log`
+under `--data`.
+
+When the app is running, change the "Request early access" link in
+`docs/index.html` to `https://app.trustproof.dev/signup`.
+
 Data: the store is a JSON file under `--data`. Fine for a pilot. Move to
 Postgres before serious load.
 
 ## 3. CLI release (so `go install` works)
+
+`go install github.com/bonny939/trustproof@main` already works without a release.
 
 Two ways:
 
@@ -77,7 +96,7 @@ exists, `go install github.com/bonny939/trustproof@latest` works.
 `.github/workflows/release.yml`, which runs GoReleaser (`.goreleaser.yaml`) to
 build all platforms and produce, for each release:
 
-- a checksummed archive per OS/arch,
+- a checksummed archive per OS and processor type,
 - a CycloneDX SBOM per archive,
 - a keyless cosign signature over the checksums (verifiable against the
   GitHub OIDC issuer),
@@ -87,10 +106,9 @@ build all platforms and produce, for each release:
 First-time setup:
 
 1. Create two repos under your account: `homebrew-tap` and `scoop-bucket`.
-2. Add a repository secret `GORELEASER_TOKEN` (a fine-grained PAT with
-   contents:write on those two repos) so GoReleaser can push the manifests.
-   Without it, the release still publishes binaries, SBOM, signatures and
-   provenance to this repo; only the tap/bucket updates are skipped.
+2. Add a repository secret `TAP_TOKEN` (a fine-grained token with
+   contents:write on those two repos). Without it the release still publishes
+   the binaries, SBOM, signature and provenance, and skips those two uploads.
 3. Validate the config locally once: `goreleaser check`, then a dry run with
    `goreleaser release --snapshot --clean`.
 4. Tag and push: `git tag v1.1.0 && git push origin v1.1.0`.

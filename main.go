@@ -19,13 +19,13 @@ import (
 	"strings"
 	"time"
 
-	"trustproof/internal/browser"
-	"trustproof/internal/demo"
-	"trustproof/internal/engine"
-	"trustproof/internal/importer"
-	"trustproof/internal/policy"
-	"trustproof/internal/report"
-	"trustproof/internal/whitebox"
+	"github.com/bonny939/trustproof/internal/browser"
+	"github.com/bonny939/trustproof/internal/demo"
+	"github.com/bonny939/trustproof/internal/engine"
+	"github.com/bonny939/trustproof/internal/importer"
+	"github.com/bonny939/trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/report"
+	"github.com/bonny939/trustproof/internal/whitebox"
 )
 
 const usage = `TrustProof proves who can and cannot get at what in your application.

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // A server that enforces the GET guard correctly but leaks the record through

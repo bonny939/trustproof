@@ -12,3 +12,4 @@ evidence.json
 e2e/report.html
 e2e/reproduce.sh
 e2e/evidence.json
+dist/

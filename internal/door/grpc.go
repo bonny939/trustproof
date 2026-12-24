@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // callGRPC tests a gRPC service over the Connect / gRPC-Web JSON protocol: a

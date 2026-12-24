@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // A two-step flow: a staff member submits an invoice, then approves it. The

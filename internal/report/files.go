@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"trustproof/internal/engine"
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/engine"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 const (
@@ -293,6 +293,12 @@ func SARIF(d *Doc, p *policy.Policy) ([]byte, error) {
 			"message": map[string]any{"text": f.Title + ". " + f.Detail + " Fix: " + f.Fix},
 			"locations": []any{map[string]any{"physicalLocation": map[string]any{
 				"artifactLocation": map[string]any{"uri": firstNonEmpty(f.URL, p.Target.BaseURL)}}}}})
+	}
+	for _, r := range results {
+		m := r.(map[string]any)
+		if id, _ := m["ruleId"].(string); d.Waived[id] {
+			m["suppressions"] = []any{map[string]any{"kind": "external", "justification": d.WaiveReasons[id]}}
+		}
 	}
 	return json.MarshalIndent(map[string]any{"$schema": "https://json.schemastore.org/sarif-2.1.0.json", "version": "2.1.0",
 		"runs": []any{map[string]any{"tool": map[string]any{"driver": map[string]any{"name": "TrustProof", "version": "0.1.0", "rules": rules}},

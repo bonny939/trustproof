@@ -6,8 +6,8 @@ import (
 	"encoding/hex"
 	"strings"
 
-	"trustproof/internal/door"
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/door"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // defaultProtected are properties a client must never set on itself: they decide

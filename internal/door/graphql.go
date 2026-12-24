@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // callGraphQL sends an operation's GraphQL query to the single GraphQL endpoint
