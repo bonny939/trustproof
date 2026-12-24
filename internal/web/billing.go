@@ -122,12 +122,15 @@ func (p *Paystack) VerifyWebhook(signature string, body []byte) bool {
 	return hmac.Equal([]byte(want), []byte(signature))
 }
 
-// ParseEvent pulls the event name, customer email and plan from a webhook body.
-func (p *Paystack) ParseEvent(body []byte) (event, email string, plan Plan) {
+// ParseEvent pulls the event name, a unique event id (for idempotency), the
+// customer email and the plan from a webhook body.
+func (p *Paystack) ParseEvent(body []byte) (event, evID, email string, plan Plan) {
 	var e struct {
 		Event string `json:"event"`
 		Data  struct {
-			Customer struct {
+			ID        json.Number `json:"id"`
+			Reference string      `json:"reference"`
+			Customer  struct {
 				Email string `json:"email"`
 			} `json:"customer"`
 			Metadata struct {
@@ -141,5 +144,9 @@ func (p *Paystack) ParseEvent(body []byte) (event, email string, plan Plan) {
 	if email == "" {
 		email = e.Data.Metadata.Email
 	}
-	return e.Event, email, Plan(e.Data.Metadata.Plan)
+	evID = e.Data.Reference
+	if evID == "" {
+		evID = e.Data.ID.String()
+	}
+	return e.Event, evID, email, Plan(e.Data.Metadata.Plan)
 }

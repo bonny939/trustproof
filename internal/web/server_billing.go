@@ -47,7 +47,10 @@ func (s *Server) billingCallback(w http.ResponseWriter, r *http.Request, u *User
 	defer cancel()
 	plan, email, ok, err := s.pay.VerifyTransaction(ctx, ref)
 	if err == nil && ok && email == u.Email && (plan == PlanPro || plan == PlanTeam) {
-		s.store.SetPlan(u.ID, plan)
+		if !s.store.SeenEvent("ref:" + ref) {
+			s.store.SetPlan(u.ID, plan)
+			s.store.Audit("plan.change", u.ID, "via callback -> "+string(plan))
+		}
 	}
 	http.Redirect(w, r, "/billing", http.StatusSeeOther)
 }
@@ -64,11 +67,18 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad signature", http.StatusUnauthorized)
 		return
 	}
-	event, email, plan := s.pay.ParseEvent(body)
+	event, evID, email, plan := s.pay.ParseEvent(body)
+	// Idempotency: a replayed or duplicated event (Paystack may resend) must not
+	// upgrade twice. The signature was already verified above.
+	if s.store.SeenEvent(evID) {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	if (event == "charge.success" || event == "subscription.create") && email != "" &&
 		(plan == PlanPro || plan == PlanTeam) {
 		if u := s.store.UserByEmail(email); u != nil {
 			s.store.SetPlan(u.ID, plan)
+			s.store.Audit("plan.change", u.ID, "via webhook "+event+" -> "+string(plan))
 		}
 	}
 	w.WriteHeader(http.StatusOK)

@@ -81,6 +81,7 @@ func (s *Server) uploadEvidence(w http.ResponseWriter, r *http.Request, u *User)
 	s.store.AddReport(&Report{UserID: u.ID, TargetID: t.ID, Source: "uploaded",
 		Result: doc.Result, Findings: len(doc.Findings),
 		HTMLPath: filepath.Join(dir, report.HTMLFile), Signed: true, Signer: report.Fingerprint(pub)})
+	s.store.Audit("evidence.upload", u.ID, t.Host+" signer="+report.Fingerprint(pub))
 	_ = sig
 	http.Redirect(w, r, "/targets/"+t.ID, http.StatusSeeOther)
 }

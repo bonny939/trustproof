@@ -49,9 +49,20 @@ func TestWebhookSignature(t *testing.T) {
 	if p.VerifyWebhook("deadbeef", body) {
 		t.Fatal("forged signature accepted")
 	}
-	ev, email, plan := p.ParseEvent(body)
+	ev, evID, email, plan := p.ParseEvent(body)
 	if ev != "charge.success" || email != "a@b.c" || plan != PlanPro {
 		t.Fatalf("parse: %q %q %q", ev, email, plan)
+	}
+	_ = evID
+
+	// Idempotency: the first sighting of an event id is new, the second is not.
+	dir := t.TempDir()
+	st, _ := OpenStore(dir)
+	if st.SeenEvent("evt-123") {
+		t.Fatal("a fresh event id should not be seen yet")
+	}
+	if !st.SeenEvent("evt-123") {
+		t.Fatal("a repeated event id must be reported as already seen")
 	}
 }
 

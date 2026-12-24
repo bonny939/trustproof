@@ -161,6 +161,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, signupPage, map[string]any{"Error": err.Error()})
 		return
 	}
+	s.store.Audit("signup", u.ID, email+" from "+clientIP(r))
 	s.setSession(w, u.ID)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -176,10 +177,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	u := s.store.UserByEmail(email)
 	if u == nil || !CheckPassword(r.FormValue("password"), u.PassHash) {
 		s.throttle.fail(key)
+		s.store.Audit("login.fail", "", email+" from "+clientIP(r))
 		s.render(w, r, loginPage, map[string]any{"Error": "Email or password is wrong."})
 		return
 	}
 	s.throttle.reset(key)
+	s.store.Audit("login", u.ID, "from "+clientIP(r))
 	s.setSession(w, u.ID)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -228,6 +231,7 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request, u *User) {
 		s.render(w, r, newTargetPage, map[string]any{"User": u, "Error": err.Error()})
 		return
 	}
+	s.store.Audit("target.create", u.ID, host)
 	http.Redirect(w, r, "/targets/"+t.ID, http.StatusSeeOther)
 }
 
@@ -260,6 +264,7 @@ func (s *Server) verifyTarget(w http.ResponseWriter, r *http.Request, u *User) {
 	ok, err := VerifyOwnership(ctx, t)
 	if ok {
 		s.store.MarkVerified(t.ID)
+		s.store.Audit("target.verify", u.ID, t.Host)
 		http.Redirect(w, r, "/targets/"+t.ID, http.StatusSeeOther)
 		return
 	}
@@ -316,6 +321,7 @@ func (s *Server) scanTarget(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	s.store.AddReport(&Report{UserID: u.ID, TargetID: t.ID, Source: "server-run", Result: doc.Result,
 		Findings: len(doc.Findings), HTMLPath: filepath.Join(dir, report.HTMLFile)})
+	s.store.Audit("scan", u.ID, t.Host+" result="+doc.Result)
 	http.Redirect(w, r, "/targets/"+t.ID, http.StatusSeeOther)
 }
 
