@@ -148,6 +148,7 @@ func run(ctx context.Context, args []string) (int, error) {
 	rateCheck := f.Bool("rate-check", false, "also send a small bounded burst to one endpoint to check for rate limiting (API4); active probe, off by default")
 	ratePath := f.String("rate-path", "", "endpoint for --rate-check (defaults to a sign-in path or /)")
 	noConfirm := f.Bool("no-confirm", false, "skip re-running each leak to confirm it reproduces (the confirm pass cuts false positives)")
+	maxReq := f.Int("max-requests", -1, "hard ceiling on total requests to the target (overrides target.max_requests; -1 keeps the policy value)")
 	src := f.String("src", "", "also run whitebox source analysis over this app source directory")
 	routes := f.String("routes", "", "php artisan route:list --json output, to suppress endpoints guarded by middleware")
 	if err := f.Parse(args); err != nil {
@@ -159,6 +160,9 @@ func run(ctx context.Context, args []string) (int, error) {
 	}
 	if *release != "" {
 		p.Release = *release
+	}
+	if *maxReq >= 0 {
+		p.Target.MaxRequests = *maxReq
 	}
 	if *plan {
 		showPlan(p, *writes)

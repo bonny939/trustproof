@@ -61,6 +61,14 @@ type Target struct {
 	MCPURL            string  `json:"mcp_url"`
 	RequestsPerSecond float64 `json:"requests_per_second"`
 	TimeoutSeconds    int     `json:"timeout_seconds"`
+	// MaxRequests is a hard ceiling on the total number of requests a run may
+	// send to this target. 0 means no ceiling. It is a guardrail against a
+	// misconfigured matrix hammering a live system; --max-requests overrides it.
+	MaxRequests int `json:"max_requests"`
+	// Concurrency is how many requests may be in flight at once. 0 or 1 keeps
+	// the original strictly-sequential behaviour. The global rate limit still
+	// applies, so this speeds up large matrices without raising the request rate.
+	Concurrency int `json:"concurrency"`
 	// TenantKey names a request value that carries the tenant, such as the
 	// X-Tenant-ID header. When set, TrustProof tests whether the server scopes
 	// data by this client-supplied value instead of by the session (CWE-639,
@@ -259,6 +267,12 @@ func (p *Policy) validate() error {
 	}
 	if p.Target.TimeoutSeconds <= 0 {
 		p.Target.TimeoutSeconds = 20
+	}
+	if p.Target.MaxRequests < 0 {
+		add("target.max_requests must be 0 (no ceiling) or a positive number")
+	}
+	if p.Target.Concurrency < 0 {
+		add("target.concurrency must be 0 (sequential) or a positive number")
 	}
 
 	roles := map[string]bool{Anonymous: true}

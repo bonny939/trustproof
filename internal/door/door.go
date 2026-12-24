@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"trustproof/internal/policy"
@@ -52,13 +53,24 @@ type Client struct {
 	mcp     map[string]*mcpState
 	id      int
 	Sent    int
+	hosts   map[string]bool // the only hosts this run may ever reach
+	limit   int             // hard ceiling on total requests (0 = unlimited)
+	mu      sync.Mutex      // guards last and Sent for concurrent sends
 }
 
 func New(p *policy.Policy) *Client {
+	hosts := map[string]bool{}
+	for _, u := range []string{p.Target.BaseURL, p.Target.MCPURL, p.Target.GraphQLURL} {
+		if h := hostOf(u); h != "" {
+			hosts[h] = true
+		}
+	}
 	return &Client{
-		p:    p,
-		auth: map[string]map[string]string{},
-		mcp:  map[string]*mcpState{},
+		p:     p,
+		auth:  map[string]map[string]string{},
+		mcp:   map[string]*mcpState{},
+		hosts: hosts,
+		limit: p.Target.MaxRequests,
 		http: &http.Client{
 			Timeout: time.Duration(p.Target.TimeoutSeconds) * time.Second,
 			// Never follow a redirect: it could lead off the agreed target.
@@ -66,6 +78,21 @@ func New(p *policy.Policy) *Client {
 		},
 	}
 }
+
+func hostOf(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Host)
+}
+
+// ErrCeiling is returned when a run hits its configured request ceiling. It
+// aborts the run rather than quietly hammering a target past the agreed budget.
+var errCeiling = fmt.Errorf("request ceiling reached")
 
 // SignIn prepares the headers for every identity, logging in where needed.
 func (c *Client) SignIn(ctx context.Context) error {
@@ -156,16 +183,40 @@ func dig(v any, path string) any {
 	return v
 }
 
-func (c *Client) wait(ctx context.Context) error {
+// reserve hands out the next send time under the global rate limit. It is
+// safe under concurrency: the reservation (advancing c.last) is serialized, so
+// N workers still send at no more than requests_per_second between them, while
+// the actual HTTP calls overlap. It also enforces the request ceiling atomically
+// so two workers cannot both slip past the last slot.
+func (c *Client) reserve() (time.Time, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.limit > 0 && c.Sent >= c.limit {
+		return time.Time{}, fmt.Errorf("%w of %d requests; raise target.max_requests or pass --max-requests if this is expected", errCeiling, c.limit)
+	}
 	gap := time.Duration(float64(time.Second) / c.p.Target.RequestsPerSecond)
-	if d := time.Until(c.last.Add(gap)); d > 0 {
+	now := time.Now()
+	next := c.last.Add(gap)
+	if next.Before(now) {
+		next = now
+	}
+	c.last = next
+	c.Sent++
+	return next, nil
+}
+
+func (c *Client) wait(ctx context.Context) error {
+	at, err := c.reserve()
+	if err != nil {
+		return err
+	}
+	if d := time.Until(at); d > 0 {
 		select {
 		case <-time.After(d):
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
-	c.last = time.Now()
 	return nil
 }
 
@@ -178,6 +229,14 @@ func (c *Client) send(ctx context.Context, method, addr string, body any, header
 			return nil, err
 		}
 	}
+	// Guardrail: never leave the agreed target. Every request host must be one
+	// of the hosts named in the policy (base, MCP, GraphQL). A crafted path or a
+	// future transform that tried to reach elsewhere is refused here.
+	if len(c.hosts) > 0 && !c.hosts[hostOf(addr)] {
+		return nil, fmt.Errorf("refusing to send to %s: not the authorized target host", hostOf(addr))
+	}
+	// The request ceiling is enforced inside reserve(), atomically with the
+	// rate-limit reservation, so it holds under concurrency too.
 	for try := 0; ; try++ {
 		if err := c.wait(ctx); err != nil {
 			return nil, err
@@ -196,7 +255,6 @@ func (c *Client) send(ctx context.Context, method, addr string, body any, header
 		}
 		start := time.Now()
 		res, err := c.http.Do(req)
-		c.Sent++
 		if err != nil {
 			return nil, fmt.Errorf("%s", c.Redact(err.Error()))
 		}

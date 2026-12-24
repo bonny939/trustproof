@@ -329,30 +329,34 @@ func (x *runner) reads(ctx context.Context, op policy.Operation) error {
 		hide  []string
 	}
 	for _, d := range op.Doors() {
-		var shots []shot
-		counts := map[string]int{}
+		var probes []*probe
 		for _, r := range x.p.Of(op) {
 			for _, id := range x.p.People() {
-				allow, hide := x.p.Decide(id, op.Name, r)
-				rep, err := x.call(ctx, d, id, op, r)
-				if err != nil {
-					return err
-				}
-				shots = append(shots, shot{id, r, rep, allow, hide})
-				if allow && rep.Outcome == door.OK {
-					x.learn(op.Name, r, rep)
-				}
-				k := key(d, op.Name, r)
-				if allow && x.control[k] == nil && rep.Outcome == door.OK && (r == nil || contains(rep, r.Canary)) {
-					x.control[k] = rep
-					once := map[string]bool{}
-					walk(rep.JSON, "", func(_ string, v any) {
-						if s, ok := telling(v); ok && !once[s] {
-							once[s] = true
-							counts[s]++
-						}
-					})
-				}
+				probes = append(probes, &probe{d: d, id: id, op: op, r: r})
+			}
+		}
+		if err := x.gather(ctx, probes); err != nil {
+			return err
+		}
+		var shots []shot
+		counts := map[string]int{}
+		for _, pr := range probes {
+			r, id, rep := pr.r, pr.id, pr.rep
+			allow, hide := x.p.Decide(id, op.Name, r)
+			shots = append(shots, shot{id, r, rep, allow, hide})
+			if allow && rep.Outcome == door.OK {
+				x.learn(op.Name, r, rep)
+			}
+			k := key(d, op.Name, r)
+			if allow && x.control[k] == nil && rep.Outcome == door.OK && (r == nil || contains(rep, r.Canary)) {
+				x.control[k] = rep
+				once := map[string]bool{}
+				walk(rep.JSON, "", func(_ string, v any) {
+					if s, ok := telling(v); ok && !once[s] {
+						once[s] = true
+						counts[s]++
+					}
+				})
 			}
 		}
 		common := map[string]bool{}
@@ -517,13 +521,16 @@ func (x *runner) judgePage(t *Test, r *policy.Record, rep *door.Reply, hide []st
 func (x *runner) lists(ctx context.Context, op policy.Operation) error {
 	for _, d := range op.Doors() {
 		people := x.p.People()
-		replies := make([]*door.Reply, len(people))
+		probes := make([]*probe, len(people))
 		for i, id := range people {
-			rep, err := x.call(ctx, d, id, op, nil)
-			if err != nil {
-				return err
-			}
-			replies[i] = rep
+			probes[i] = &probe{d: d, id: id, op: op}
+		}
+		if err := x.gather(ctx, probes); err != nil {
+			return err
+		}
+		replies := make([]*door.Reply, len(people))
+		for i := range probes {
+			replies[i] = probes[i].rep
 		}
 		for _, r := range x.p.Of(op) {
 			control := false
