@@ -25,6 +25,11 @@ type probe struct {
 // Sequential behaviour (concurrency 0 or 1) is preserved exactly.
 func (x *runner) gather(ctx context.Context, probes []*probe) error {
 	workers := x.p.Target.Concurrency
+	// The agent (MCP) door keeps per-session JSON-RPC state that is not safe to
+	// drive concurrently, so it always runs sequentially.
+	if len(probes) > 0 && probes[0].d == "agent" {
+		workers = 1
+	}
 	if workers < 2 || len(probes) < 2 {
 		for _, p := range probes {
 			rep, err := x.call(ctx, p.d, p.id, p.op, p.r)

@@ -38,6 +38,7 @@ type Reply struct {
 	URL     string
 	Body    string // request body as sent
 	Headers map[string]string
+	Cookies []*http.Cookie // Set-Cookie from the response
 	At      time.Time
 	Took    time.Duration
 }
@@ -55,7 +56,9 @@ type Client struct {
 	Sent    int
 	hosts   map[string]bool // the only hosts this run may ever reach
 	limit   int             // hard ceiling on total requests (0 = unlimited)
-	mu      sync.Mutex      // guards last and Sent for concurrent sends
+	mu      sync.Mutex      // guards last, Sent, auth, loginAt for concurrent sends
+	loginAt map[string]time.Time
+	who     map[string]policy.Identity
 }
 
 func New(p *policy.Policy) *Client {
@@ -96,39 +99,104 @@ var errCeiling = fmt.Errorf("request ceiling reached")
 
 // SignIn prepares the headers for every identity, logging in where needed.
 func (c *Client) SignIn(ctx context.Context) error {
+	c.loginAt = map[string]time.Time{}
+	c.who = map[string]policy.Identity{}
 	for _, id := range c.p.Identities {
-		h := map[string]string{}
-		for k, v := range id.Headers {
-			x, err := policy.ExpandEnv(string(v))
-			if err != nil {
-				return fmt.Errorf("identity %q: %w", id.Name, err)
-			}
-			h[k] = x
-			c.secret(x)
-		}
-		if id.Login != nil {
-			body, err := expandAll(id.Login.Body, c.secret)
-			if err != nil {
-				return fmt.Errorf("identity %q: %w", id.Name, err)
-			}
-			r, err := c.send(ctx, "POST", c.p.Target.BaseURL+id.Login.Path, body, h)
-			if err != nil {
-				return fmt.Errorf("identity %q could not sign in: %w", id.Name, err)
-			}
-			if r.Status/100 != 2 {
-				return fmt.Errorf("identity %q could not sign in: the server answered %d", id.Name, r.Status)
-			}
-			tok, _ := dig(r.JSON, id.Login.TokenField).(string)
-			if tok == "" {
-				return fmt.Errorf("identity %q signed in but %q was not in the answer", id.Name, id.Login.TokenField)
-			}
-			h["Authorization"] = "Bearer " + tok
-			c.secret(tok)
+		c.who[id.Name] = id
+		h, err := c.buildAuth(ctx, id)
+		if err != nil {
+			return err
 		}
 		c.auth[id.Name] = h
+		c.loginAt[id.Name] = time.Now()
 	}
 	c.auth[policy.Anonymous] = map[string]string{}
 	return nil
+}
+
+// buildAuth resolves one identity's request headers: its static headers, plus,
+// if it has a login, a fresh sign-in that captures the bearer token, any session
+// cookie the server set, and an optional CSRF token to echo on later requests.
+func (c *Client) buildAuth(ctx context.Context, id policy.Identity) (map[string]string, error) {
+	h := map[string]string{}
+	for k, v := range id.Headers {
+		x, err := policy.ExpandEnv(string(v))
+		if err != nil {
+			return nil, fmt.Errorf("identity %q: %w", id.Name, err)
+		}
+		h[k] = x
+		c.secret(x)
+	}
+	if id.Login == nil {
+		return h, nil
+	}
+	body, err := expandAll(id.Login.Body, c.secret)
+	if err != nil {
+		return nil, fmt.Errorf("identity %q: %w", id.Name, err)
+	}
+	r, err := c.send(ctx, "POST", c.p.Target.BaseURL+id.Login.Path, body, h)
+	if err != nil {
+		return nil, fmt.Errorf("identity %q could not sign in: %w", id.Name, err)
+	}
+	if r.Status/100 != 2 {
+		return nil, fmt.Errorf("identity %q could not sign in: the server answered %d", id.Name, r.Status)
+	}
+	tok, _ := dig(r.JSON, id.Login.TokenField).(string)
+	if tok == "" {
+		return nil, fmt.Errorf("identity %q signed in but %q was not in the answer", id.Name, id.Login.TokenField)
+	}
+	h["Authorization"] = "Bearer " + tok
+	c.secret(tok)
+	// Carry any session cookie the login set, so session-based apps (not just
+	// bearer-token APIs) are testable. Cookies stay strictly per identity.
+	if ck := cookieHeader(r.Cookies); ck != "" {
+		h["Cookie"] = ck
+	}
+	// Echo a CSRF token from the login response, where the app uses one.
+	if id.Login.CSRFField != "" {
+		if csrf, ok := dig(r.JSON, id.Login.CSRFField).(string); ok && csrf != "" {
+			hdr := id.Login.CSRFHeader
+			if hdr == "" {
+				hdr = "X-CSRF-Token"
+			}
+			h[hdr] = csrf
+			c.secret(csrf)
+		}
+	}
+	return h, nil
+}
+
+func cookieHeader(cookies []*http.Cookie) string {
+	var parts []string
+	for _, ck := range cookies {
+		if ck.Value != "" {
+			parts = append(parts, ck.Name+"="+ck.Value)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+// ensureFresh re-signs in an identity whose session has aged past its configured
+// refresh window, so a long run does not drift into spurious 401s. It is driven
+// by elapsed time alone and never by a response, so it cannot hide a real
+// refusal. Safe to call before every request; it is a no-op unless configured.
+func (c *Client) ensureFresh(ctx context.Context, name string) {
+	c.mu.Lock()
+	id, ok := c.who[name]
+	stale := ok && id.Login != nil && id.Login.RefreshSeconds > 0 &&
+		time.Since(c.loginAt[name]) > time.Duration(id.Login.RefreshSeconds)*time.Second
+	if stale {
+		c.loginAt[name] = time.Now() // claim the refresh so one worker does it
+	}
+	c.mu.Unlock()
+	if !stale {
+		return
+	}
+	if h, err := c.buildAuth(ctx, id); err == nil {
+		c.mu.Lock()
+		c.auth[name] = h
+		c.mu.Unlock()
+	}
 }
 
 func (c *Client) secret(s string) {
@@ -285,6 +353,7 @@ func (c *Client) send(ctx context.Context, method, addr string, body any, header
 				r.Headers[h] = v
 			}
 		}
+		r.Cookies = res.Cookies()
 		r.JSON = parseJSON(raw)
 		return r, nil
 	}
@@ -312,6 +381,7 @@ func parseJSON(raw []byte) any {
 
 // Call runs an operation through the given door.
 func (c *Client) Call(ctx context.Context, door string, id policy.Identity, op policy.Operation, r *policy.Record) (*Reply, error) {
+	c.ensureFresh(ctx, id.Name)
 	if door == "agent" {
 		return c.callTool(ctx, id, op, r)
 	}
@@ -319,14 +389,11 @@ func (c *Client) Call(ctx context.Context, door string, id policy.Identity, op p
 		return c.callGraphQL(ctx, id, op, r)
 	}
 	call := op.HTTP
-	auth := c.auth[id.Name]
+	auth := c.AuthFor(id.Name)
 	if door == "web" {
 		// Ask for a page, the way a browser does.
 		call = op.Web
-		auth = map[string]string{"Accept": "text/html,application/xhtml+xml"}
-		for k, v := range c.auth[id.Name] {
-			auth[k] = v
-		}
+		auth["Accept"] = "text/html,application/xhtml+xml"
 	}
 	rep, err := c.callHTTP(ctx, *call, auth, r)
 	if err != nil {
@@ -339,6 +406,8 @@ func (c *Client) Call(ctx context.Context, door string, id policy.Identity, op p
 // AuthFor returns the resolved request headers for an identity, including any
 // bearer token obtained at sign-in. Used by the screenshot step.
 func (c *Client) AuthFor(name string) map[string]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	out := map[string]string{}
 	for k, v := range c.auth[name] {
 		out[k] = v

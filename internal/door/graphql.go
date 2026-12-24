@@ -30,7 +30,7 @@ func (c *Client) callGraphQL(ctx context.Context, id policy.Identity, op policy.
 		body["variables"] = vars
 	}
 	call := policy.HTTPCall{Method: "POST", Path: c.gqlPath(), Body: body}
-	rep, err := c.callHTTP(ctx, call, c.auth[id.Name], nil)
+	rep, err := c.callHTTP(ctx, call, c.AuthFor(id.Name), nil)
 	if err != nil {
 		return nil, err
 	}

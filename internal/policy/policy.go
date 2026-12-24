@@ -111,6 +111,16 @@ type Login struct {
 	Path       string         `json:"path"`
 	Body       map[string]any `json:"body"`
 	TokenField string         `json:"token_field"`
+	// CSRFField is a JSON path in the login response holding a CSRF token; when
+	// set, the token is sent on every later request in the CSRFHeader (default
+	// X-CSRF-Token). This is what session-and-form apps need to pass writes.
+	CSRFField  string `json:"csrf_field"`
+	CSRFHeader string `json:"csrf_header"`
+	// RefreshSeconds re-signs in this identity once its session is older than
+	// this many seconds, so a long scan does not silently start getting 401s
+	// (which would under-report). 0 means never refresh. Refresh is by elapsed
+	// time only, never in reaction to a refusal, so it can never mask a finding.
+	RefreshSeconds int `json:"refresh_seconds"`
 }
 
 type Record struct {
