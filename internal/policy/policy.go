@@ -13,7 +13,7 @@ import (
 	"sort"
 	"strings"
 
-	"trustproof/internal/miniyaml"
+	"github.com/bonny939/trustproof/internal/miniyaml"
 )
 
 // Str accepts text, numbers and true/false, so ids need no quotes.
@@ -52,6 +52,8 @@ type Policy struct {
 	Permissions   []Permission `json:"permissions"`
 	Workflows     []Workflow   `json:"workflows"`
 	Reachability  []ReachCheck `json:"reachability"`
+	// Hosted is set by the hosted service, never by the policy file.
+	Hosted Hosted `json:"-"`
 
 	SHA256 string `json:"-"`
 	Path   string `json:"-"`
@@ -243,6 +245,8 @@ type OAuth2 struct {
 	Username     string `json:"username"`
 	Password     string `json:"password"`
 	TokenField   string `json:"token_field"` // defaults to access_token
+	// RefreshSeconds fetches a new token once the current one is this old.
+	RefreshSeconds int `json:"refresh_seconds"`
 }
 
 // HMAC signs every request this identity sends, the way signed APIs expect. The
@@ -389,7 +393,7 @@ func (p *Policy) validate() error {
 		if len(id.Headers) == 0 && id.Login == nil && id.Auth == nil && id.BrowserLogin == nil {
 			add("identity %q needs headers, a login, or an auth block", id.Name)
 		}
-		if id.Login != nil && (id.Login.Path == "" || id.Login.TokenField == "") {
+		if id.Login != nil && id.Login.Path == "" {
 			add("identity %q: login needs path and token_field", id.Name)
 		}
 		people[id.Name] = id
@@ -717,6 +721,22 @@ func (p *Policy) Of(o Operation) []*Record {
 		}
 	}
 	return out
+}
+
+// Hosted holds the limits that apply when somebody else's policy runs on our
+// server: it may not read our environment or reach our internal network.
+type Hosted struct {
+	NoEnv      bool
+	PublicOnly bool
+}
+
+// Expand replaces ${NAME} from the environment, unless this policy runs on the
+// hosted service, where the environment holds our secrets and not the user's.
+func (p *Policy) Expand(s string) (string, error) {
+	if p.Hosted.NoEnv && envRe.MatchString(s) {
+		return "", fmt.Errorf("${...} variables are not available in hosted scans; paste a short-lived test credential instead, or run the CLI")
+	}
+	return ExpandEnv(s)
 }
 
 // ExpandEnv replaces ${NAME} and reports names that are not set.

@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"trustproof/internal/engine"
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/engine"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 const ReproduceFile = "reproduce.sh"

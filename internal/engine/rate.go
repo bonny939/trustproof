@@ -7,10 +7,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
-	"trustproof/internal/policy"
-	"trustproof/internal/posture"
+	"github.com/bonny939/trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/posture"
 )
 
 // rateBurst is the bounded number of requests the rate probe sends. It is small
@@ -32,7 +31,10 @@ func (x *runner) runRate(ctx context.Context, run *Run) {
 	}
 	url := strings.TrimRight(x.p.Target.BaseURL, "/") + path
 	auth := x.anyAuth()
-	client := &http.Client{Timeout: 12 * time.Second}
+	client := x.c.HTTP()
+	if !x.c.Take(rateBurst) {
+		return // the request ceiling is reported with the run
+	}
 
 	var limited, ok, errs int32
 	var wg sync.WaitGroup
@@ -63,6 +65,8 @@ func (x *runner) runRate(ctx context.Context, run *Run) {
 			switch {
 			case resp.StatusCode == 429 || resp.Header.Get("Retry-After") != "":
 				atomic.AddInt32(&limited, 1)
+			case resp.StatusCode == 404 || resp.StatusCode == 405 || resp.StatusCode >= 500:
+				atomic.AddInt32(&errs, 1) // the endpoint itself never handled it
 			default:
 				atomic.AddInt32(&ok, 1)
 			}
@@ -70,13 +74,14 @@ func (x *runner) runRate(ctx context.Context, run *Run) {
 	}
 	wg.Wait()
 	if errs >= rateBurst {
-		return // never reached the server; say nothing rather than guess
+		x.skipped = append(x.skipped, "rate-limit probe: "+path+" does not answer GET requests. Choose another address with --rate-path")
+		return
 	}
 	if limited == 0 {
 		run.Posture = append(run.Posture, posture.Finding{
 			ID: "RATE-01", Severity: "low", Area: "resource consumption",
 			Title:  "No rate limiting observed",
-			Detail: fmt.Sprintf("%d rapid requests to %s were all accepted with no 429 and no Retry-After. An attacker can brute-force or exhaust this endpoint without being slowed.", rateBurst, path),
+			Detail: fmt.Sprintf("%d rapid requests to %s were answered with no 429 and no Retry-After. An attacker can brute-force or exhaust this endpoint without being slowed.", rateBurst, path),
 			Fix:    "Add per-identity and per-IP rate limiting (and a Retry-After header) to authentication and other sensitive endpoints.",
 			URL:    url,
 		})
@@ -104,7 +109,7 @@ func (x *runner) signInPath() string {
 // hits the endpoint the way a real client would.
 func (x *runner) anyAuth() map[string]string {
 	for _, id := range x.p.People() {
-		if a := x.c.AuthFor(id.Name); len(a) > 0 {
+		if a := x.c.PlainAuth(id.Name); len(a) > 0 {
 			return a
 		}
 	}

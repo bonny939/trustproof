@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // A server that leaks the victim's record to an unauthorized caller exactly

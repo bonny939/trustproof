@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"trustproof/internal/demo"
-	"trustproof/internal/engine"
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/demo"
+	"github.com/bonny939/trustproof/internal/engine"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 func load(t *testing.T, src string, url string) *policy.Policy {

@@ -10,7 +10,7 @@ import (
 	"io"
 	"strings"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // Two protocol generations are in use. Since 2026-07-28 every request stands

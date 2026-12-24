@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 func run(t *testing.T, srv *httptest.Server, recon bool) map[string][]Finding {

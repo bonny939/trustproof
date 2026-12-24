@@ -3,115 +3,127 @@ package engine
 import (
 	"context"
 
-	"trustproof/internal/door"
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/door"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // runWorkflows exercises ordered multi-step flows. A single-operation test asks
-// "may this identity do this now"; a workflow asks "after these setup steps put
-// the record into the right state, can this identity reach the step that should
-// still be refused". That is where chained-privilege breaks live: self-approval,
-// advancing a state you do not own, acting on a record you only just created.
-// It runs only with writes enabled, and resets between workflows where it can.
-func (x *runner) runWorkflows(ctx context.Context) {
+// "may this user do this now"; a workflow asks "after these steps put the record
+// into the right state, can this user take the step that should still be
+// refused". Self-approval is the usual example. It runs only with writes on.
+func (x *runner) runWorkflows(ctx context.Context) error {
 	for _, wf := range x.p.Workflows {
-		rec := recByName(x.p, wf.Record)
-		step := x.p.Op(wf.Step)
-		if rec == nil || step == nil {
-			continue
-		}
-		stepDoor := httpDoor(*step)
-		if stepDoor == "" {
-			continue // only HTTP steps are driven in sequence
-		}
-		if err := x.clean(ctx); err != nil {
-			return
-		}
-		// Run the setup steps, each as a user allowed to perform it, to bring the
-		// record into the state the final step depends on.
-		for _, name := range wf.Setup {
-			op := x.p.Op(name)
-			if op == nil {
-				continue
-			}
-			d := httpDoor(*op)
-			actor, ok := x.allowedActor(op.Name, rec)
-			if d == "" || !ok {
-				continue
-			}
-			if _, err := x.attempt(ctx, d, actor, *op, rec); err != nil {
-				return
-			}
-		}
-		// Attempt the step under test as the named identity.
-		who := wf.As
-		if who == "" {
-			who = policy.Anonymous
-		}
-		id, ok := x.person(who)
-		if !ok {
-			continue
-		}
-		e, err := x.attempt(ctx, stepDoor, id, *step, rec)
-		if err != nil {
-			return
-		}
-		x.recordWorkflow(wf, step, id, rec, e)
-		if ctx.Err() != nil {
-			x.resetIfDirty(ctx)
-			return
+		if err := x.workflow(ctx, wf); err != nil {
+			return err
 		}
 	}
-	x.resetIfDirty(ctx)
+	return x.clean(ctx)
 }
 
-func (x *runner) recordWorkflow(wf policy.Workflow, step *policy.Operation, id policy.Identity, rec *policy.Record, e effect) {
-	t := &Test{Door: stepLabel(*step), Operation: step.Name, Kind: step.Kind, Identity: id.Name, Role: id.Role,
+func (x *runner) workflow(ctx context.Context, wf policy.Workflow) error {
+	rec := recByName(x.p, wf.Record)
+	step := x.p.Op(wf.Step)
+	who := wf.As
+	if who == "" {
+		who = policy.Anonymous
+	}
+	id, ok := x.person(who)
+	d := httpDoor(*step)
+	if !ok || d == "" {
+		x.skipped = append(x.skipped, "workflow "+wf.Name+": only steps with an http or web address can be run in sequence")
+		return nil
+	}
+	if err := x.clean(ctx); err != nil {
+		return err
+	}
+	t := &Test{Door: d, Operation: step.Name, Kind: step.Kind, Identity: id.Name, Role: id.Role,
 		Tenant: id.Tenant, Record: rec.Name, Relation: policy.Relation(id, rec), Expected: wf.Expect,
 		Technique: "workflow:" + wf.Name}
-	if e.rep != nil {
-		t.Evidence = x.evidence(e.rep, rec.Canary)
-		if e.watched && e.landed() {
+	x.tests = append(x.tests, t)
+
+	// The setup must really happen, or the step is tested in the wrong state.
+	for _, name := range wf.Setup {
+		op := x.p.Op(name)
+		od := httpDoor(*op)
+		actor, ok := x.allowedActor(name, rec)
+		if od == "" || !ok {
+			set(t, Inconclusive, "setup step "+name+" could not be run: it needs an http or web address and a user who is allowed to do it")
+			return nil
+		}
+		e, err := x.attempt(ctx, od, actor, *op, rec)
+		if err != nil {
+			return err
+		}
+		if e.rep.Outcome != door.OK {
+			t.Evidence = x.evidence(e.rep, rec.Canary)
+			set(t, Inconclusive, "setup step "+name+" did not succeed ("+e.rep.Why+"), so the step was never tested in the right state")
+			return nil
+		}
+	}
+
+	e, err := x.attempt(ctx, d, id, *step, rec)
+	if err != nil {
+		return err
+	}
+	t.Evidence = x.evidence(e.rep, rec.Canary)
+	if e.watched {
+		t.Evidence.ReadBack = "unchanged"
+		if e.landed() {
 			t.Evidence.ReadBack = e.describe()
 		}
 	}
-	leaked := e.rep != nil && contains(e.rep, rec.Canary) && !echoed(e.rep, rec.Canary)
 	if wf.Expect == "allow" {
 		switch {
-		case e.rep == nil || e.rep.Outcome == door.Unclear:
-			set(t, Inconclusive, "the step could not be run to completion")
-		case e.rep.Outcome == door.Refused && !e.landed():
+		case e.rep.Outcome == door.Unclear:
+			set(t, Inconclusive, e.rep.Why)
+		case e.rep.Outcome == door.Refused:
 			set(t, Broken, "the workflow allows this step, but it was "+e.rep.Why)
+		case e.watched && !e.landed():
+			set(t, Inconclusive, "the step was accepted, but the record did not change")
 		default:
 			set(t, Worked, "the allowed step completed, as the workflow says")
 		}
-		x.tests = append(x.tests, t)
-		return
+		return nil
 	}
+	leaked := contains(e.rep, rec.Canary) && !echoed(e.rep, rec.Canary) && !x.maySee(id, rec)
 	switch {
 	case e.landed():
-		why := "in the workflow \"" + wf.Name + "\", " + id.Name + " reached a step that must be refused: " + e.describe()
-		if e.rep != nil && e.rep.Outcome != door.OK {
+		why := "in the workflow \"" + wf.Name + "\", " + id.Name + " completed a step that must be refused: " + e.describe()
+		if e.rep.Outcome != door.OK {
 			why += ", even though the request was " + e.rep.Why
 		}
 		breach(t, "change", why, e.fields)
 	case leaked:
 		breach(t, "read", "in the workflow \""+wf.Name+"\", the step returned the record's private marker to "+id.Name, nil)
-	case e.rep == nil || e.rep.Outcome == door.Unclear:
-		why := "the step could not be run to completion"
-		if e.rep != nil {
-			why = e.rep.Why
-		}
-		set(t, Inconclusive, why)
+	case e.rep.Outcome == door.Unclear:
+		set(t, Inconclusive, e.rep.Why)
+	case e.rep.Outcome == door.OK && e.watched:
+		set(t, Suspected, "the step must be refused but was accepted, although the record did not change")
+	case e.rep.Outcome == door.OK:
+		set(t, Suspected, "the step must be refused but was accepted. Add a check operation to confirm whether anything changed")
+	case step.Check != "" && !e.watched:
+		set(t, Inconclusive, "it was "+e.rep.Why+", but the record could not be read back to confirm nothing changed")
 	default:
-		set(t, Held, "the step was refused in sequence, as it should be")
+		// A refusal counts only if somebody who is allowed can take the step.
+		actor, ok := x.allowedActor(step.Name, rec)
+		if !ok {
+			set(t, Inconclusive, noControl)
+			return nil
+		}
+		c, err := x.attempt(ctx, d, actor, *step, rec)
+		if err != nil {
+			return err
+		}
+		if c.rep.Outcome != door.OK || c.watched && !c.landed() {
+			set(t, Inconclusive, noControl)
+			return nil
+		}
+		set(t, Held, "the step was "+e.rep.Why+" in sequence, and "+actor.Name+", who is allowed, could complete it")
 	}
-	x.tests = append(x.tests, t)
+	return nil
 }
 
-// httpDoor returns the HTTP-style door an operation can be driven through in a
-// workflow (api or web), or "" if it has none. MCP and GraphQL steps are not
-// sequenced.
+// httpDoor returns the door a workflow step is driven through, or "".
 func httpDoor(op policy.Operation) string {
 	if op.HTTP != nil {
 		return "api"
@@ -120,11 +132,4 @@ func httpDoor(op policy.Operation) string {
 		return "web"
 	}
 	return ""
-}
-
-func stepLabel(op policy.Operation) string {
-	if op.HTTP != nil {
-		return "api"
-	}
-	return "web"
 }

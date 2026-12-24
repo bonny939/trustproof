@@ -5,21 +5,21 @@ package door
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/netx"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 type Outcome string
@@ -62,6 +62,37 @@ type Client struct {
 	mu      sync.Mutex      // guards last, Sent, auth, loginAt for concurrent sends
 	loginAt map[string]time.Time
 	who     map[string]policy.Identity
+	secMu   sync.RWMutex // guards secrets
+	setup   error        // a client certificate problem, reported at sign-in
+	hitCap  bool         // the request ceiling stopped at least one request
+	notes   []string     // problems that make the run incomplete
+}
+
+// Notes lists what went wrong during the run that a reader must know about.
+func (c *Client) Notes() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := append([]string{}, c.notes...)
+	if c.hitCap {
+		out = append(out, fmt.Sprintf("The limit of %d requests was reached, so some tests did not run. Raise max_requests for a complete result", c.limit))
+	}
+	return out
+}
+
+// HTTP is the run's HTTP client: no redirects, with the same certificate and
+// address rules as every other request.
+func (c *Client) HTTP() *http.Client { return c.http }
+
+// Take reserves n requests at once, or none if the ceiling does not allow it.
+func (c *Client) Take(n int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.limit > 0 && c.Sent+n > c.limit {
+		c.hitCap = true
+		return false
+	}
+	c.Sent += n
+	return true
 }
 
 func New(p *policy.Policy) *Client {
@@ -76,13 +107,22 @@ func New(p *policy.Policy) *Client {
 			hosts[h] = true // reachability deliberately probes declared off-target hosts
 		}
 	}
+	for _, id := range p.Identities {
+		if id.Auth != nil && id.Auth.OAuth2 != nil {
+			// Identity providers usually live on their own host.
+			if h := hostOf(id.Auth.OAuth2.TokenURL); h != "" {
+				hosts[h] = true
+			}
+		}
+	}
 	hc := &http.Client{
 		Timeout: time.Duration(p.Target.TimeoutSeconds) * time.Second,
 		// Never follow a redirect: it could lead off the agreed target.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	if tlsConf := clientTLS(p.Target); tlsConf != nil {
-		hc.Transport = &http.Transport{TLSClientConfig: tlsConf}
+	tr, err := netx.Transport(p)
+	if err == nil {
+		hc.Transport = tr
 	}
 	return &Client{
 		p:     p,
@@ -91,29 +131,8 @@ func New(p *policy.Policy) *Client {
 		hosts: hosts,
 		limit: p.Target.MaxRequests,
 		http:  hc,
+		setup: err,
 	}
-}
-
-// clientTLS builds a TLS config with a client certificate for mutual TLS, when
-// the target requires one. Returns nil when no client cert is configured.
-func clientTLS(t policy.Target) *tls.Config {
-	if t.ClientCert == "" || t.ClientKey == "" {
-		return nil
-	}
-	cert, err := tls.LoadX509KeyPair(t.ClientCert, t.ClientKey)
-	if err != nil {
-		return nil // a bad path surfaces as connection failures, reported per request
-	}
-	conf := &tls.Config{Certificates: []tls.Certificate{cert}}
-	if t.ClientCA != "" {
-		if pem, err := os.ReadFile(t.ClientCA); err == nil {
-			pool := x509.NewCertPool()
-			if pool.AppendCertsFromPEM(pem) {
-				conf.RootCAs = pool
-			}
-		}
-	}
-	return conf
 }
 
 func hostOf(raw string) string {
@@ -133,6 +152,9 @@ var errCeiling = fmt.Errorf("request ceiling reached")
 
 // SignIn prepares the headers for every identity, logging in where needed.
 func (c *Client) SignIn(ctx context.Context) error {
+	if c.setup != nil {
+		return c.setup
+	}
 	c.loginAt = map[string]time.Time{}
 	c.who = map[string]policy.Identity{}
 	for _, id := range c.p.Identities {
@@ -154,7 +176,7 @@ func (c *Client) SignIn(ctx context.Context) error {
 func (c *Client) buildAuth(ctx context.Context, id policy.Identity) (map[string]string, error) {
 	h := map[string]string{}
 	for k, v := range id.Headers {
-		x, err := policy.ExpandEnv(string(v))
+		x, err := c.p.Expand(string(v))
 		if err != nil {
 			return nil, fmt.Errorf("identity %q: %w", id.Name, err)
 		}
@@ -166,7 +188,7 @@ func (c *Client) buildAuth(ctx context.Context, id policy.Identity) (map[string]
 	// identity's header map.
 	if id.Auth != nil && id.Auth.HMAC != nil {
 		hm := id.Auth.HMAC
-		sec, err := policy.ExpandEnv(hm.Secret)
+		sec, err := c.p.Expand(hm.Secret)
 		if err != nil {
 			return nil, fmt.Errorf("identity %q: %w", id.Name, err)
 		}
@@ -190,7 +212,7 @@ func (c *Client) buildAuth(ctx context.Context, id policy.Identity) (map[string]
 	if id.Login == nil {
 		return h, nil
 	}
-	body, err := expandAll(id.Login.Body, c.secret)
+	body, err := c.expandAll(id.Login.Body)
 	if err != nil {
 		return nil, fmt.Errorf("identity %q: %w", id.Name, err)
 	}
@@ -201,16 +223,23 @@ func (c *Client) buildAuth(ctx context.Context, id policy.Identity) (map[string]
 	if r.Status/100 != 2 {
 		return nil, fmt.Errorf("identity %q could not sign in: the server answered %d", id.Name, r.Status)
 	}
-	tok, _ := dig(r.JSON, id.Login.TokenField).(string)
-	if tok == "" {
-		return nil, fmt.Errorf("identity %q signed in but %q was not in the answer", id.Name, id.Login.TokenField)
+	if id.Login.TokenField != "" {
+		tok, _ := dig(r.JSON, id.Login.TokenField).(string)
+		if tok == "" {
+			return nil, fmt.Errorf("identity %q signed in but %q was not in the answer", id.Name, id.Login.TokenField)
+		}
+		h["Authorization"] = "Bearer " + tok
+		c.secret(tok)
+	} else if cookieHeader(r.Cookies) == "" {
+		return nil, fmt.Errorf("identity %q signed in but the server set no session cookie; set login.token_field if it returns a token", id.Name)
 	}
-	h["Authorization"] = "Bearer " + tok
-	c.secret(tok)
 	// Carry any session cookie the login set, so session-based apps (not just
 	// bearer-token APIs) are testable. Cookies stay strictly per identity.
 	if ck := cookieHeader(r.Cookies); ck != "" {
 		h["Cookie"] = ck
+		for _, k := range r.Cookies {
+			c.secret(k.Value)
+		}
 	}
 	// Echo a CSRF token from the login response, where the app uses one.
 	if id.Login.CSRFField != "" {
@@ -236,15 +265,21 @@ func cookieHeader(cookies []*http.Cookie) string {
 	return strings.Join(parts, "; ")
 }
 
-// ensureFresh re-signs in an identity whose session has aged past its configured
+// Fresh re-signs in an identity whose session has aged past its configured
 // refresh window, so a long run does not drift into spurious 401s. It is driven
 // by elapsed time alone and never by a response, so it cannot hide a real
 // refusal. Safe to call before every request; it is a no-op unless configured.
-func (c *Client) ensureFresh(ctx context.Context, name string) {
+func (c *Client) Fresh(ctx context.Context, name string) {
 	c.mu.Lock()
 	id, ok := c.who[name]
-	stale := ok && id.Login != nil && id.Login.RefreshSeconds > 0 &&
-		time.Since(c.loginAt[name]) > time.Duration(id.Login.RefreshSeconds)*time.Second
+	every := 0
+	if id.Login != nil {
+		every = id.Login.RefreshSeconds
+	}
+	if id.Auth != nil && id.Auth.OAuth2 != nil && id.Auth.OAuth2.RefreshSeconds > 0 {
+		every = id.Auth.OAuth2.RefreshSeconds
+	}
+	stale := ok && every > 0 && time.Since(c.loginAt[name]) > time.Duration(every)*time.Second
 	if stale {
 		c.loginAt[name] = time.Now() // claim the refresh so one worker does it
 	}
@@ -252,11 +287,14 @@ func (c *Client) ensureFresh(ctx context.Context, name string) {
 	if !stale {
 		return
 	}
-	if h, err := c.buildAuth(ctx, id); err == nil {
-		c.mu.Lock()
-		c.auth[name] = h
-		c.mu.Unlock()
+	h, err := c.buildAuth(ctx, id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err != nil {
+		c.notes = append(c.notes, "Could not renew the session of "+name+", so later results for this user may be wrong: "+c.Redact(err.Error()))
+		return
 	}
+	c.auth[name] = h
 }
 
 func (c *Client) secret(s string) {
@@ -264,6 +302,8 @@ func (c *Client) secret(s string) {
 		s = strings.TrimPrefix(s, p)
 	}
 	if len(s) >= 6 {
+		c.secMu.Lock()
+		defer c.secMu.Unlock()
 		c.secrets = append(c.secrets, s)
 		// Longest first, so a secret that contains another is fully removed.
 		sort.Slice(c.secrets, func(i, j int) bool { return len(c.secrets[i]) > len(c.secrets[j]) })
@@ -272,24 +312,26 @@ func (c *Client) secret(s string) {
 
 // Redact removes every credential the run has used from a piece of text.
 func (c *Client) Redact(s string) string {
+	c.secMu.RLock()
+	defer c.secMu.RUnlock()
 	for _, x := range c.secrets {
 		s = strings.ReplaceAll(s, x, "[redacted]")
 	}
 	return s
 }
 
-func expandAll(v any, seen func(string)) (any, error) {
+func (c *Client) expandAll(v any) (any, error) {
 	switch t := v.(type) {
 	case string:
-		x, err := policy.ExpandEnv(t)
+		x, err := c.p.Expand(t)
 		if err == nil && x != t {
-			seen(x)
+			c.secret(x)
 		}
 		return x, err
 	case map[string]any:
 		out := map[string]any{}
 		for k, x := range t {
-			y, err := expandAll(x, seen)
+			y, err := c.expandAll(x)
 			if err != nil {
 				return nil, err
 			}
@@ -320,6 +362,7 @@ func (c *Client) reserve() (time.Time, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.limit > 0 && c.Sent >= c.limit {
+		c.hitCap = true
 		return time.Time{}, fmt.Errorf("%w of %d requests; raise target.max_requests or pass --max-requests if this is expected", errCeiling, c.limit)
 	}
 	gap := time.Duration(float64(time.Second) / c.p.Target.RequestsPerSecond)
@@ -348,7 +391,6 @@ func (c *Client) wait(ctx context.Context) error {
 	return nil
 }
 
-// send makes one request, waiting and retrying if told to slow down.
 // Reach attempts a plain GET to an absolute URL as the given identity, for a
 // segmentation test. The reachability host is already on the allowlist. A
 // connection or transport failure is reported as a refusal (the target was not
@@ -356,11 +398,21 @@ func (c *Client) wait(ctx context.Context) error {
 func (c *Client) Reach(ctx context.Context, id policy.Identity, rawurl string) (*Reply, error) {
 	rep, err := c.send(ctx, "GET", rawurl, nil, c.AuthFor(id.Name))
 	if err != nil {
-		return &Reply{Outcome: Refused, Why: "could not connect: " + err.Error()}, nil
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		out := Refused
+		var dns *net.DNSError
+		if errors.Is(err, errCeiling) || errors.As(err, &dns) {
+			out = Unclear // the check never reached the network, so it proves nothing
+		}
+		return &Reply{Outcome: out, Why: "not connected: " + c.Redact(err.Error()), At: time.Now().UTC(), Method: "GET", URL: rawurl}, nil
 	}
+	rep.Outcome, rep.Why = judgeHTTP(rep.Status, nil)
 	return rep, nil
 }
 
+// send makes one request, waiting and retrying if told to slow down.
 func (c *Client) send(ctx context.Context, method, addr string, body any, headers map[string]string) (*Reply, error) {
 	var payload []byte
 	if body != nil {
@@ -404,7 +456,7 @@ func (c *Client) send(ctx context.Context, method, addr string, body any, header
 		start := time.Now()
 		res, err := c.http.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("%s", c.Redact(err.Error()))
+			return nil, &netError{c.Redact(err.Error()), err}
 		}
 		raw, tooBig, err := readBody(res)
 		res.Body.Close()
@@ -461,7 +513,7 @@ func parseJSON(raw []byte) any {
 
 // Call runs an operation through the given door.
 func (c *Client) Call(ctx context.Context, door string, id policy.Identity, op policy.Operation, r *policy.Record) (*Reply, error) {
-	c.ensureFresh(ctx, id.Name)
+	c.Fresh(ctx, id.Name)
 	if door == "agent" {
 		return c.callTool(ctx, id, op, r)
 	}
@@ -486,8 +538,28 @@ func (c *Client) Call(ctx context.Context, door string, id policy.Identity, op p
 	return rep, nil
 }
 
+// netError keeps the cause of a failed request without showing credentials.
+type netError struct {
+	text  string
+	cause error
+}
+
+func (e *netError) Error() string { return e.text }
+func (e *netError) Unwrap() error { return e.cause }
+
+// PlainAuth is AuthFor without the signing settings, for code that sends the
+// headers itself. The signing secret must never leave this process.
+func (c *Client) PlainAuth(name string) map[string]string {
+	h := c.AuthFor(name)
+	for _, k := range hmacKeys {
+		delete(h, k)
+	}
+	return h
+}
+
 // AuthFor returns the resolved request headers for an identity, including any
-// bearer token obtained at sign-in. Used by the screenshot step.
+// bearer token obtained at sign-in and the reserved signing keys that send()
+// uses and removes.
 func (c *Client) AuthFor(name string) map[string]string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -502,7 +574,7 @@ func (c *Client) AuthFor(name string) map[string]string {
 func (c *Client) Reset(ctx context.Context) error {
 	h := map[string]string{}
 	for k, v := range c.p.Reset.Headers {
-		x, err := policy.ExpandEnv(string(v))
+		x, err := c.p.Expand(string(v))
 		if err != nil {
 			return err
 		}

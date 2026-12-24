@@ -111,7 +111,7 @@ code{background:#eef2f7;padding:1px 5px;border-radius:5px;font-size:13px}
 <p><button class="btn">Verify &amp; store</button></p></form></div>
 
 {{if .T.Verified}}<div class="card"><h2>Run a scan here</h2>
-<p class="sm mut">TrustProof runs read-only authorization and posture tests from the server against this verified host. Paste the policy (write tests stay on the self-hosted runner you control).</p>
+<p class="sm mut">TrustProof runs read-only authorization and posture tests from the server against this verified host. Paste the policy, with short-lived test credentials written in it: ${...} variables, other hosts and client certificates work only in the CLI. Write tests also stay in the CLI.</p>
 {{if .ScanError}}<div class="err">{{.ScanError}}</div>{{end}}
 <form method="post" action="/targets/{{.T.ID}}/scan"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Policy (YAML)</label>
 <textarea name="policy" required placeholder="target:&#10;  base_url: {{.T.BaseURL}}&#10;identities: ...&#10;operations: ..."></textarea>
@@ -129,13 +129,14 @@ code{background:#eef2f7;padding:1px 5px;border-radius:5px;font-size:13px}
 
 {{define "billing"}}{{template "layout_top" .}}
 <h1>Plan &amp; billing</h1>{{if .Error}}<div class="err">{{.Error}}</div>{{end}}
-<p class="mut sm">You are on the <b>{{.User.Plan}}</b> plan.{{if not .Paystack}} Billing is not configured on this server.{{end}}</p>
+<p class="mut sm">You are on the <b>{{.User.Plan}}</b> plan.{{if not .Paystack}} Billing is not configured on this server.{{end}}
+{{if ne (print .User.Plan) "free"}}Paid until {{.User.PaidUntil.Format "2 Jan 2006"}}. {{if .User.Subscription}}It renews by itself. <a href="/billing/manage">Manage subscription</a>{{else}}It does not renew by itself.{{end}}{{end}}</p>
 <div class="plans">
-<div class="plan"><h3>Free</h3><div class="price">KES 0</div><p class="sm mut">{{(index .Limits "free").Targets}} target, {{(index .Limits "free").Scans}} scans/mo</p></div>
-<div class="plan"><h3>Pro</h3><div class="price">KES 1,900<span class="sm mut">/mo</span></div>
+<div class="plan"><h3>Free</h3><div class="price">$0</div><p class="sm mut">{{(index .Limits "free").Targets}} target, {{(index .Limits "free").Scans}} scans/mo</p></div>
+<div class="plan"><h3>Pro</h3><div class="price">$49<span class="sm mut">/mo</span></div>
 <p class="sm mut">{{(index .Limits "pro").Targets}} targets, {{(index .Limits "pro").Scans}} scans/mo</p>
 {{if .Paystack}}<a class="btn" href="/billing/checkout?plan=pro">Upgrade</a>{{end}}</div>
-<div class="plan"><h3>Team</h3><div class="price">KES 9,900<span class="sm mut">/mo</span></div>
+<div class="plan"><h3>Team</h3><div class="price">$199<span class="sm mut">/mo</span></div>
 <p class="sm mut">{{(index .Limits "team").Targets}} targets, {{(index .Limits "team").Scans}} scans/mo</p>
 {{if .Paystack}}<a class="btn" href="/billing/checkout?plan=team">Upgrade</a>{{end}}</div>
 </div>{{template "layout_bot" .}}{{end}}

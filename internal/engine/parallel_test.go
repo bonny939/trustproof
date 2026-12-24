@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // A broken multi-tenant API: any authenticated caller can read any invoice by

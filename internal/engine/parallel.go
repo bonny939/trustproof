@@ -4,8 +4,8 @@ import (
 	"context"
 	"sync"
 
-	"trustproof/internal/door"
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/door"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // probe is one request to issue: an identity acting on a record through a door.
@@ -72,5 +72,8 @@ func (x *runner) gather(ctx context.Context, probes []*probe) error {
 	}
 	close(jobs)
 	wg.Wait()
+	if firstErr == nil {
+		firstErr = ctx.Err() // cancelled before every request was handed out
+	}
 	return firstErr
 }

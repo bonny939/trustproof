@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // A Connect/gRPC-JSON service that lets any caller fetch any invoice by id.

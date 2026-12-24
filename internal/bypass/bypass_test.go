@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 func TestVariantsCoverKnownVectors(t *testing.T) {
@@ -30,5 +30,11 @@ func TestVariantsCoverKnownVectors(t *testing.T) {
 		if strings.HasPrefix(a.Technique, "path-traversal") || strings.HasPrefix(a.Technique, "url-override") {
 			t.Errorf("tier-B technique %q should not appear without an owned id", a.Technique)
 		}
+	}
+}
+
+func TestIDInVersionedPath(t *testing.T) {
+	if got := replaceLast("/api/v1/invoices/1", "1", "*"); got != "/api/v1/invoices/*" {
+		t.Errorf("got %s", got)
 	}
 }

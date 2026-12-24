@@ -99,9 +99,10 @@ ul{padding-left:20px;margin:0 0 12px}li{margin-bottom:6px;text-align:justify}
 
 {{if .Findings}}<h2>Findings</h2>
 {{range .Findings}}{{$t := index $.First (index .Tests 0)}}<section class="finding">
-<header><span class="tag {{.Severity}}">{{upper .Severity}}</span><h3>{{upper .Title}}</h3><span class="id">{{.ID}}</span></header>
+<header><span class="tag {{.Severity}}">{{upper .Severity}}</span><h3>{{upper .Title}}</h3>{{if index $.Waived .ID}} <span class="tag worked">Accepted risk</span>{{end}}<span class="id">{{.ID}}</span></header>
 <dl class="pair">
-<dt>Who got in</dt><dd>{{join .Who "; "}}</dd>
+{{if index $.Waived .ID}}<dt>Accepted</dt><dd>This finding is listed in the waiver file, so it does not fail the run.{{with index $.WaiveReasons .ID}} Reason given: {{.}}{{end}}</dd>
+{{end}}<dt>Who got in</dt><dd>{{join .Who "; "}}</dd>
 <dt>What happened</dt><dd>{{upper .What}}.</dd>
 <dt>How to fix it</dt><dd>{{.Fix}}</dd>
 {{if .Screenshot}}<dt>Screenshot</dt><dd><figure class="shot"><img src="evidence/{{.Screenshot}}" alt="Screenshot proving {{$.App}} finding"><figcaption>What a browser showed for this request.{{if .OnScreen}} The record's private marker was visible on screen.{{end}}</figcaption></figure></dd>{{end}}
@@ -128,7 +129,7 @@ ul{padding-left:20px;margin:0 0 12px}li{margin-bottom:6px;text-align:justify}
 <p>These checks look at the application's security posture: transport, response headers, cookies, cross-origin sharing, information disclosure, and a read-only sweep for exposed sensitive files. They are separate from the permission tests above.</p>
 <div class="scroll"><table>
 <thead><tr><th scope="col">Severity</th><th scope="col">Area</th><th scope="col">Finding</th><th scope="col">What to do</th></tr></thead>
-<tbody>{{range .Posture}}<tr><td><span class="tag {{if eq .Severity "critical"}}critical{{else if eq .Severity "high"}}high{{else if eq .Severity "medium"}}medium{{else}}worked{{end}}">{{upper .Severity}}</span></td><td>{{.Area}}</td><td>{{.Title}}.{{with .Evidence}} <span class="id">{{.}}</span>{{end}}</td><td>{{.Fix}}</td></tr>{{end}}</tbody>
+<tbody>{{range .Posture}}<tr><td><span class="tag {{if eq .Severity "critical"}}critical{{else if eq .Severity "high"}}high{{else if eq .Severity "medium"}}medium{{else}}worked{{end}}">{{upper .Severity}}</span></td><td>{{.Area}}</td><td>{{.Title}}.{{if index $.Waived .ID}} <span class="tag worked">Accepted risk</span>{{end}}{{with .Evidence}} <span class="id">{{.}}</span>{{end}}</td><td>{{.Fix}}</td></tr>{{end}}</tbody>
 </table></div>{{end}}
 
 {{if or .Open .Skipped}}<h2>Not settled</h2>

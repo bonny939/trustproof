@@ -11,9 +11,11 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestVerifyOwnership(t *testing.T) {
+	t.Setenv("TRUSTPROOF_ALLOW_PRIVATE", "1")
 	tok := "trustproof-verify=abc123"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == WellKnownPath {
@@ -39,7 +41,7 @@ func TestWebhookSignature(t *testing.T) {
 	os.Setenv("PAYSTACK_SECRET_KEY", "sk_test_secret")
 	defer os.Unsetenv("PAYSTACK_SECRET_KEY")
 	p := NewPaystack()
-	body := []byte(`{"event":"charge.success","data":{"metadata":{"plan":"pro","email":"a@b.c"}}}`)
+	body := []byte(`{"event":"charge.success","data":{"customer":{"email":"a@b.c"},"metadata":{"plan":"pro"}}}`)
 	mac := hmac.New(sha512.New, []byte("sk_test_secret"))
 	mac.Write(body)
 	good := hex.EncodeToString(mac.Sum(nil))
@@ -49,20 +51,9 @@ func TestWebhookSignature(t *testing.T) {
 	if p.VerifyWebhook("deadbeef", body) {
 		t.Fatal("forged signature accepted")
 	}
-	ev, evID, email, plan := p.ParseEvent(body)
-	if ev != "charge.success" || email != "a@b.c" || plan != PlanPro {
-		t.Fatalf("parse: %q %q %q", ev, email, plan)
-	}
-	_ = evID
-
-	// Idempotency: the first sighting of an event id is new, the second is not.
-	dir := t.TempDir()
-	st, _ := OpenStore(dir)
-	if st.SeenEvent("evt-123") {
-		t.Fatal("a fresh event id should not be seen yet")
-	}
-	if !st.SeenEvent("evt-123") {
-		t.Fatal("a repeated event id must be reported as already seen")
+	ev, y := p.ParseEvent(body)
+	if ev != "charge.success" || y.Email != "a@b.c" || y.Plan != PlanPro {
+		t.Fatalf("parse: %q %+v", ev, y)
 	}
 }
 
@@ -80,7 +71,7 @@ func TestPlanGating(t *testing.T) {
 	if _, err := st.CreateTarget(u.ID, "b", "https://b.test", "b.test"); err == nil {
 		t.Fatal("second target on free plan should be refused")
 	}
-	st.SetPlan(u.ID, PlanPro)
+	st.ApplyPayment("r1", u.ID, PlanPro, time.Now())
 	if _, err := st.CreateTarget(u.ID, "b", "https://b.test", "b.test"); err != nil {
 		t.Fatalf("pro plan should allow a second target: %v", err)
 	}

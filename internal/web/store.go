@@ -39,6 +39,10 @@ type User struct {
 	PassHash  string    `json:"pass_hash"`
 	Plan      Plan      `json:"plan"`
 	CreatedAt time.Time `json:"created_at"`
+	// PaidUntil is when the last payment runs out; Subscription is the Paystack
+	// code when the plan renews by itself.
+	PaidUntil    time.Time `json:"paid_until"`
+	Subscription string    `json:"subscription,omitempty"`
 }
 
 type Target struct {
@@ -80,8 +84,7 @@ type data struct {
 	Reports   map[string]*Report  `json:"reports"`
 	Sessions  map[string]*Session `json:"sessions"`
 	ScanMonth map[string]int      `json:"scan_month"` // key: userID|YYYY-MM
-	// Processed records billing-event ids already handled, so a replayed or
-	// duplicated webhook cannot act twice (Paystack can resend an event).
+	// Processed records the payment references already counted.
 	Processed map[string]bool `json:"processed_events"`
 }
 
@@ -155,21 +158,60 @@ func (s *Store) backup(b []byte) {
 	}
 }
 
-// SeenEvent reports whether a billing event id has already been processed, and
-// records it if not. The first call for an id returns false (process it); every
-// later call returns true (skip it). This makes webhook handling idempotent.
-func (s *Store) SeenEvent(evID string) bool {
-	if evID == "" {
-		return false
+// ApplyPayment gives a user one month of a plan for one payment. The reference
+// is recorded in the same write, so the webhook and the browser callback, or a
+// webhook sent twice, can never count one payment twice.
+func (s *Store) ApplyPayment(ref, uid string, p Plan, now time.Time) (bool, error) {
+	if ref == "" {
+		return false, errors.New("the payment has no reference")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.d.Processed[evID] {
-		return true
+	u, ok := s.d.Users[uid]
+	if !ok {
+		return false, errors.New("no such user")
 	}
-	s.d.Processed[evID] = true
-	s.flush()
-	return false
+	if s.d.Processed[ref] {
+		return false, nil
+	}
+	from := now.UTC()
+	if u.Plan == p && u.PaidUntil.After(from) {
+		from = u.PaidUntil // paying early adds to the time already paid for
+	}
+	u.Plan, u.PaidUntil = p, from.AddDate(0, 1, 0)
+	s.d.Processed[ref] = true
+	return true, s.flush()
+}
+
+// SetSubscription remembers the Paystack subscription, or forgets it when code
+// is empty. Access itself depends only on PaidUntil.
+func (s *Store) SetSubscription(uid, code string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.d.Users[uid]
+	if !ok {
+		return errors.New("no such user")
+	}
+	u.Subscription = code
+	return s.flush()
+}
+
+// graceDays gives a late renewal time to arrive before access stops.
+const graceDays = 3
+
+// planAt is the plan a user really has at a moment: a paid plan ends when its
+// payments do.
+func (u *User) planAt(now time.Time) Plan {
+	if u.Plan != PlanFree && now.After(u.PaidUntil.AddDate(0, 0, graceDays)) {
+		return PlanFree
+	}
+	return u.Plan
+}
+
+func (u *User) view() *User {
+	cp := *u
+	cp.Plan = u.planAt(time.Now())
+	return &cp
 }
 
 // Audit appends a line to an append-only security log: who did what, when. It
@@ -216,8 +258,7 @@ func (s *Store) UserByEmail(email string) *User {
 	defer s.mu.Unlock()
 	for _, u := range s.d.Users {
 		if u.Email == email {
-			cp := *u
-			return &cp
+			return u.view()
 		}
 	}
 	return nil
@@ -227,21 +268,9 @@ func (s *Store) UserByID(uid string) *User {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if u, ok := s.d.Users[uid]; ok {
-		cp := *u
-		return &cp
+		return u.view()
 	}
 	return nil
-}
-
-func (s *Store) SetPlan(uid string, p Plan) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	u, ok := s.d.Users[uid]
-	if !ok {
-		return errors.New("no such user")
-	}
-	u.Plan = p
-	return s.flush()
 }
 
 // --- sessions ---
@@ -285,7 +314,7 @@ func (s *Store) CreateTarget(uid, name, baseURL, host string) (*Target, error) {
 	}
 	plan := PlanFree
 	if u, ok := s.d.Users[uid]; ok {
-		plan = u.Plan
+		plan = u.planAt(time.Now())
 	}
 	if n >= planLimits[plan].Targets {
 		return nil, errors.New("your plan's target limit is reached; upgrade to add more")
@@ -371,7 +400,7 @@ func (s *Store) BumpScan(uid string) error {
 	defer s.mu.Unlock()
 	plan := PlanFree
 	if u, ok := s.d.Users[uid]; ok {
-		plan = u.Plan
+		plan = u.planAt(time.Now())
 	}
 	key := uid + "|" + time.Now().UTC().Format("2006-01")
 	if s.d.ScanMonth[key] >= planLimits[plan].ScansPerMonth {

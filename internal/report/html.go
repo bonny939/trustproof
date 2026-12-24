@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"trustproof/internal/engine"
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/engine"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 //go:embed report.tmpl
@@ -78,11 +78,29 @@ func HTML(d *Doc, finger string) ([]byte, error) {
 		v.Summary = fmt.Sprintf("%d of %d attempts that should have been refused are proven to have been. %s below still need attention before this report can be relied on.",
 			v.Proven, v.MustHold, plural(open+len(d.Skipped), "item", "items"))
 	}
+	accepted, remaining := 0, 0
+	for _, f := range d.Findings {
+		if d.Waived[f.ID] {
+			accepted++
+		} else {
+			remaining++
+		}
+	}
+	if accepted > 0 {
+		// Accepted risks are still real findings and must never read as a clean result.
+		if remaining == 0 {
+			v.Headline = "No findings beyond the risks already accepted"
+			v.Summary = d.App + " was tested as every kind of user against its own permission policy."
+		} else {
+			v.Headline = plural(remaining, "way past the permission rules", "ways past the permission rules")
+		}
+		v.Summary += " " + plural(accepted, "finding is a risk", "findings are risks") + " that the waiver file accepts. They still work and are listed below."
+	}
 	v.matrix()
 	tpl, err := template.New("report").Funcs(template.FuncMap{
 		"join":  strings.Join,
 		"door":  DoorName,
-		"upper": func(s string) string { return strings.ToUpper(s[:1]) + s[1:] },
+		"upper": upperFirst,
 		"rel":   relWords,
 		"when":  func(s string) string { return strings.Replace(strings.TrimSuffix(s, "Z"), "T", " ", 1) },
 	}).Parse(page)
@@ -92,6 +110,13 @@ func HTML(d *Doc, finger string) ([]byte, error) {
 	var b bytes.Buffer
 	err = tpl.Execute(&b, v)
 	return b.Bytes(), err
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 func relWords(s string) string {

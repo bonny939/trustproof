@@ -76,7 +76,7 @@ endpoints already guarded by middleware.
 ## Commands
 
 - trustproof demo - run against a built-in app with planted flaws
-- trustproof run --policy policy.yml [--bypass] [--allow-writes] [--sign key.key]
+- trustproof run --policy policy.yml [--no-bypass] [--allow-writes] [--key key.key]
 - trustproof whitebox --src app/
 - trustproof init --laravel routes.json | --openapi api.json
 - trustproof keygen / verify

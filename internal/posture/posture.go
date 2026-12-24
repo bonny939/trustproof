@@ -15,7 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/netx"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 type Finding struct {
@@ -39,6 +40,7 @@ type scanner struct {
 	p    *policy.Policy
 	base *url.URL
 	http *http.Client
+	tls  *tls.Config
 	last time.Time
 	gap  time.Duration
 	out  []Finding
@@ -58,11 +60,16 @@ func Run(ctx context.Context, p *policy.Policy, recon bool, log func(string)) ([
 	if rps <= 0 {
 		rps = 10
 	}
-	s := &scanner{p: p, base: base, gap: time.Duration(float64(time.Second) / rps),
+	tr, err := netx.Transport(p)
+	if err != nil {
+		return nil, err
+	}
+	tr.TLSClientConfig.InsecureSkipVerify = insecureTLS
+	s := &scanner{p: p, tls: tr.TLSClientConfig, base: base, gap: time.Duration(float64(time.Second) / rps),
 		http: &http.Client{
 			Timeout:       time.Duration(p.Target.TimeoutSeconds) * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-			Transport:     &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: insecureTLS}},
+			Transport:     tr,
 		}}
 
 	log("Checking transport and certificate")
@@ -149,7 +156,9 @@ func (s *scanner) transport(ctx context.Context) {
 	if s.wait(ctx) != nil {
 		return
 	}
-	d := &tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS10, InsecureSkipVerify: insecureTLS}}
+	conf := s.tls.Clone()
+	conf.MinVersion = tls.VersionTLS10
+	d := &tls.Dialer{NetDialer: netx.Dialer(s.p.Hosted.PublicOnly), Config: conf}
 	conn, err := d.DialContext(ctx, "tcp", host)
 	if err != nil {
 		s.add("info", "transport", "Could not inspect the TLS certificate", err.Error(),

@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"trustproof/internal/miniyaml"
+	"github.com/bonny939/trustproof/internal/miniyaml"
 )
 
 type route struct {

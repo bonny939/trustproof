@@ -13,14 +13,15 @@ Semgrep, GitLab and others operate.
    of the funnel: adoption, stars, credibility.
 
 2. Cloud / Team (recurring SaaS) - the hosted app you already built
-   (`trustproof serve`): accounts, scheduled scans, run history, dashboards,
-   team seats, SARIF into issue trackers, signed-evidence storage. Billed
+   (`trustproof serve`): accounts, scans of verified sites, run history and
+   signed-evidence storage. Scheduled scans, team seats and issue-tracker
+   integration are not built yet, so do not advertise them. Billed
    monthly through Paystack (already wired, Free/Pro/Team tiers). This is your
    recurring revenue once there is adoption.
 
 3. Enterprise (license + support) - a commercial license for companies that
-   cannot accept the AGPL obligations, plus SSO/SAML, audit logging, on-prem
-   deployment, priority support and an SLA. Dual licensing: AGPL for the
+   cannot accept the AGPL obligations, plus on-prem deployment and priority
+   support. SSO/SAML is not built yet. Dual licensing: AGPL for the
    community, a paid commercial license for enterprises. Highest contract value.
 
 4. Assessments (services, fastest to revenue) - done-for-you authorization and

@@ -32,7 +32,7 @@ archives:
     name_template: "trustproof_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
       - goos: windows
-        format: zip
+        formats: [zip]
 
 checksum:
   name_template: "SHA256SUMS.txt"
@@ -42,6 +42,8 @@ checksum:
 # scan exactly what shipped.
 sboms:
   - artifacts: archive
+    documents: ["${artifact}.cdx.json"]
+    args: ["$artifact", "--output", "cyclonedx-json=$document"]
 
 # Keyless cosign signatures over the checksum file and the archives. Verify with:
 #   cosign verify-blob --certificate-identity-regexp '.*' \
@@ -66,6 +68,9 @@ brews:
     repository:
       owner: bonny939
       name: homebrew-tap
+      token: "{{ .Env.TAP_TOKEN }}"
+    # Skipped until the TAP_TOKEN secret exists, so a release never fails on it.
+    skip_upload: '{{ if .Env.TAP_TOKEN }}false{{ else }}true{{ end }}'
     homepage: "https://trustproof.dev"
     description: "Prove your application enforces its own authorization rules"
     license: "AGPL-3.0-or-later"
@@ -80,6 +85,8 @@ scoops:
   - repository:
       owner: bonny939
       name: scoop-bucket
+      token: "{{ .Env.TAP_TOKEN }}"
+    skip_upload: '{{ if .Env.TAP_TOKEN }}false{{ else }}true{{ end }}'
     homepage: "https://trustproof.dev"
     description: "Prove your application enforces its own authorization rules"
     license: "AGPL-3.0-or-later"

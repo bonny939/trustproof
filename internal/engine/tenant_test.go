@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // A server that correctly refuses a direct cross-tenant GET (it scopes by the

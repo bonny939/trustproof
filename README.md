@@ -8,8 +8,8 @@ and [COMMERCIAL.md](COMMERCIAL.md) for hosting, enterprise licensing, and
 assessments.
 
 - Community - free, open-source CLI (this repository)
-- Cloud / Team - hosted scans, history, dashboards, team seats (subscription)
-- Enterprise - commercial license, SSO, on-prem, support (contact)
+- Cloud / Team - hosted scans and report history (subscription)
+- Enterprise - commercial license, on-prem, support (contact)
 - Assessments - done-for-you testing delivered as a signed report
 
 ## License
@@ -100,7 +100,7 @@ A mobile app is tested through its backend: the authorization boundary lives in 
 | `workflows` | Multi-step checks: `setup` operations run first, then `step` is attempted `as` an identity and judged against `expect` (catches self-approval and other sequenced breaks) |
 | `reachability` | Segmentation checks: whether an identity (or `anonymous`) can reach a `url` it should not. Declared host by host, not a scanner |
 | identity `groups` | Directory (AD/LDAP) or app groups. A permission's `allow` matches an identity's role or any of its groups, so group-based authorization is tested like role-based |
-| identity `auth.oauth2` | Fetch a bearer token with the client-credentials or password grant |
+| identity `auth.oauth2` | Fetch a bearer token with the client-credentials or password grant. `refresh_seconds` renews it during long runs |
 | identity `auth.hmac` | Sign every request (template over `{method} {path} {body} {ts}`), for signed APIs |
 | operation `grpc` | Test a gRPC service over Connect / gRPC-Web JSON: `{ service, method, message }`. No `.proto` needed |
 | target `client_cert` / `client_key` / `client_ca` | Client certificate for mutual TLS, when the target requires it |
@@ -231,7 +231,7 @@ Keep the `.key` file secret and out of Git. Share the `.pub` file. The signature
 - Creating a record inside another tenant is only partly covered: it reports "suspected", because there is no record to read back.
 - Lists are checked on the first page only. If a record is not there, the result is "inconclusive".
 - Markers inside PDF, Excel or zip downloads are not found.
-- Session apps are supported: a login's `Set-Cookie` and an optional CSRF token (`login.csrf_field` / `csrf_header`) are captured and replayed, and `login.refresh_seconds` re-signs in on a cadence for long runs. Per-request CSRF rotation mid-scan is not followed.
+- Cookie sessions work when the login is a single JSON request: the `Set-Cookie` and an optional CSRF token (`login.csrf_field` / `csrf_header`) are captured and replayed, and `login.refresh_seconds` re-signs in on a cadence for long runs. Per-request CSRF rotation mid-scan is not followed.
 - The reproduction script covers the findings only, not every test. For the full retest, run `trustproof run` again.
 - On web pages it searches for the marker and for hidden values it knows from the API. It does not click through pages or run scripts.
 - Agent tools are tested over HTTP. Tools that need `x-mcp-header` parameters are not supported.
@@ -275,8 +275,9 @@ is rejected. The server trusts the signature, not the uploader.
 **Model 2, server-run scans.** A customer adds a target, proves they control the
 host by publishing a token at `/.well-known/trustproof-verify.txt`, and then the
 server runs read-only authorization and posture tests against that verified host
-on demand. A policy may only point at the verified host, and private or loopback
-addresses are refused. Write tests stay on the self-hosted runner the customer
+on demand. Every address in a policy must be on the verified host, and private or loopback
+addresses are refused at connection time as well. Hosted policies cannot use
+`${...}` variables, client certificates or browser sign-in; those need the CLI. Write tests stay on the self-hosted runner the customer
 controls; the hosted service never changes data.
 
 Accounts use PBKDF2-HMAC-SHA256 password hashing (stdlib only, like the rest of
@@ -289,19 +290,22 @@ scans per month).
 
 ### Billing
 
-Billing uses Paystack (cards and M-Pesa, Kenya and international; Stripe-owned).
+Billing uses Paystack. Prices are $49 (Pro) and $199 (Team) a month.
 Keys come from the environment, never the source or the command line:
 
     export PAYSTACK_SECRET_KEY=sk_test_xxx
     export PAYSTACK_PUBLIC_KEY=pk_test_xxx
-    export PAYSTACK_CURRENCY=KES        # optional
+    export PAYSTACK_CURRENCY=USD        # default
+    export PAYSTACK_PLAN_PRO=PLN_xxx    # optional, makes checkout a subscription
+    export PAYSTACK_PLAN_TEAM=PLN_xxx
 
 Or put them in a `.env` file next to the binary (see `.env.example`); `serve`
 reads it automatically and never takes keys on the command line. The `.env`
 file is gitignored, so real keys stay out of version control.
 
 Webhook events are rejected unless their `x-paystack-signature` HMAC-SHA512 is
-valid, so a forged POST cannot upgrade an account. Without keys set, the app runs
+valid, and a payment counts only if its currency and amount cover the plan. Each
+payment buys one month, and access ends shortly after the paid time runs out. Without keys set, the app runs
 normally on the free plan and the upgrade buttons are hidden.
 
 Security built in: PBKDF2 password hashing, HttpOnly SameSite=Lax session
@@ -348,7 +352,8 @@ leak with the record's private marker against a control request.
   This is the failure behind most multi-tenant SaaS breaches and is invisible
   to single-identity scanners.
 
-The bypass battery (run with `--bypass`) turns a correctly refused request into
+The bypass battery (on by default, `--no-bypass` turns it off; requests that
+could change data are sent only with `--allow-writes`) turns a correctly refused request into
 the documented follow-ups attackers use to defeat a control anyway: HTTP method
 flipping, static-extension and trailing-slash routing gaps, path-case
 normalization, HTTP parameter pollution, secondary-context path traversal,

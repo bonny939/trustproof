@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"trustproof/internal/door"
+	"github.com/bonny939/trustproof/internal/door"
 )
 
 // contains looks for a marker in the raw reply and in its decoded text, so a

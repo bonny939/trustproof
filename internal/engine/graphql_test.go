@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/policy"
 )
 
 // A GraphQL endpoint that returns the invoice for any authenticated caller,

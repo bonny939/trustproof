@@ -4,15 +4,16 @@ import (
 	"context"
 	"crypto/subtle"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"trustproof/internal/engine"
-	"trustproof/internal/policy"
-	"trustproof/internal/report"
+	"github.com/bonny939/trustproof/internal/engine"
+	"github.com/bonny939/trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/report"
 )
 
 type Server struct {
@@ -51,6 +52,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /billing", s.need(s.billing))
 	s.mux.HandleFunc("GET /billing/checkout", s.need(s.checkout))
 	s.mux.HandleFunc("GET /billing/callback", s.need(s.billingCallback))
+	s.mux.HandleFunc("GET /billing/manage", s.need(s.manageBilling))
 	s.mux.HandleFunc("POST /billing/webhook", s.webhook)
 }
 
@@ -187,18 +189,18 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// clientIP is the best-effort source address for throttling. Behind a proxy,
-// terminate TLS and set X-Forwarded-For; this reads the leftmost value.
+// clientIP is the source address used for throttling. X-Forwarded-For is
+// believed only when the connection comes from a proxy on this machine, and only
+// its last entry, which that proxy added. Anything earlier is the client's word.
 func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if i := strings.IndexByte(xff, ','); i > 0 {
-			return strings.TrimSpace(xff[:i])
-		}
-		return strings.TrimSpace(xff)
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
 	}
-	host := r.RemoteAddr
-	if i := strings.LastIndexByte(host, ':'); i > 0 {
-		host = host[:i]
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			return strings.TrimSpace(xff[strings.LastIndexByte(xff, ',')+1:])
+		}
 	}
 	return host
 }
@@ -296,10 +298,8 @@ func (s *Server) scanTarget(w http.ResponseWriter, r *http.Request, u *User) {
 		fail("Policy problem: " + err.Error())
 		return
 	}
-	// The policy may only point at the verified host.
-	ph, err := hostOf(p.Target.BaseURL, os.Getenv("TRUSTPROOF_ALLOW_PRIVATE") == "1")
-	if err != nil || ph != t.Host {
-		fail("The policy's base_url host must match this verified target (" + t.Host + ").")
+	if err := lockDown(p, t.Host); err != nil {
+		fail("Policy problem: " + err.Error() + ".")
 		return
 	}
 	if err := s.store.BumpScan(u.ID); err != nil {
@@ -337,6 +337,9 @@ func (s *Server) viewReport(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Uploaded reports are somebody's HTML. The sandbox stops it from acting on
+	// this site with the reader's session.
+	w.Header().Set("Content-Security-Policy", "sandbox allow-popups; script-src 'none'")
 	w.Write(b)
 }
 

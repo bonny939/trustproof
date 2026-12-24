@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"trustproof/internal/engine"
-	"trustproof/internal/policy"
-	"trustproof/internal/posture"
-	"trustproof/internal/whitebox"
+	"github.com/bonny939/trustproof/internal/engine"
+	"github.com/bonny939/trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/posture"
+	"github.com/bonny939/trustproof/internal/whitebox"
 )
 
 type Doc struct {
@@ -135,6 +135,15 @@ func DoorName(d string) string {
 	}
 	if d == "agent" {
 		return "AI agent tools"
+	}
+	if d == "grpc" {
+		return "gRPC"
+	}
+	if d == "graphql" {
+		return "GraphQL"
+	}
+	if d == "network" {
+		return "Network"
 	}
 	return "API"
 }
