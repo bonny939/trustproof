@@ -3,11 +3,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -31,6 +34,8 @@ const usage = `TrustProof proves who can and cannot get at what in your applicat
   trustproof init --laravel routes.json draft a policy from: php artisan route:list --json
   trustproof init --openapi api.json    draft a policy from an OpenAPI file
   trustproof init --har traffic.har     draft a policy from captured browser traffic (HAR)
+  trustproof init --openapi-url URL     draft a policy from a live OpenAPI/Swagger URL
+  trustproof init --graphql-url URL     draft a policy from a live GraphQL endpoint (introspection)
   trustproof whitebox --src app/        read source for endpoints missing auth checks
   trustproof run --policy policy.yml    run the tests and write the report
   trustproof keygen                     create a key to sign reports with
@@ -141,12 +146,15 @@ func run(ctx context.Context, args []string) (int, error) {
 	plan := f.Bool("plan", false, "show what would be tested without sending anything")
 	key := f.String("key", "", "sign the report with this key file")
 	base := f.String("baseline", "", "evidence.json from an earlier run; only new findings fail")
+	waivers := f.String("waivers", "", "file of accepted finding IDs to suppress from the pass/fail decision (still shown in the report)")
 	browse := f.Bool("browser", false, "drive a real browser to capture screenshot proof and a signed PDF (needs Chrome)")
 	noPosture := f.Bool("no-posture", false, "skip the posture checks (transport, headers, cookies, CORS)")
 	noRecon := f.Bool("no-recon", false, "skip the read-only sweep for exposed sensitive files")
 	noBypass := f.Bool("no-bypass", false, "skip the bypass battery (method, extension, traversal, parameter tricks on refusals that held)")
 	rateCheck := f.Bool("rate-check", false, "also send a small bounded burst to one endpoint to check for rate limiting (API4); active probe, off by default")
 	ratePath := f.String("rate-path", "", "endpoint for --rate-check (defaults to a sign-in path or /)")
+	noConfirm := f.Bool("no-confirm", false, "skip re-running each leak to confirm it reproduces (the confirm pass cuts false positives)")
+	maxReq := f.Int("max-requests", -1, "hard ceiling on total requests to the target (overrides target.max_requests; -1 keeps the policy value)")
 	src := f.String("src", "", "also run whitebox source analysis over this app source directory")
 	routes := f.String("routes", "", "php artisan route:list --json output, to suppress endpoints guarded by middleware")
 	if err := f.Parse(args); err != nil {
@@ -159,18 +167,22 @@ func run(ctx context.Context, args []string) (int, error) {
 	if *release != "" {
 		p.Release = *release
 	}
+	if *maxReq >= 0 {
+		p.Target.MaxRequests = *maxReq
+	}
 	if *plan {
 		showPlan(p, *writes)
 		return 0, nil
 	}
-	return execute(ctx, p, *out, *key, *base, *browse, *src, *routes, engine.Options{Writes: *writes, Production: *prod,
-		Posture: !*noPosture, Recon: !*noRecon, Bypass: !*noBypass, Rate: *rateCheck, RatePath: *ratePath})
+	return execute(ctx, p, *out, *key, *base, *waivers, *browse, *src, *routes, engine.Options{Writes: *writes, Production: *prod,
+		Posture: !*noPosture, Recon: !*noRecon, Bypass: !*noBypass, Rate: *rateCheck, RatePath: *ratePath, NoConfirm: *noConfirm})
 }
 
-func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath string, browse bool, srcDir, routesPath string, o engine.Options) (int, error) {
-	// Problems with the key or baseline should surface before the tests run.
+func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath, waiversPath string, browse bool, srcDir, routesPath string, o engine.Options) (int, error) {
+	// Problems with the key, baseline or waivers should surface before the tests run.
 	var key ed25519.PrivateKey
 	var base *report.Doc
+	var waivers map[string]string
 	var err error
 	if keyPath != "" {
 		if key, err = report.ReadKey(keyPath); err != nil {
@@ -179,6 +191,11 @@ func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath strin
 	}
 	if basePath != "" {
 		if base, err = report.ReadDoc(basePath); err != nil {
+			return 2, err
+		}
+	}
+	if waiversPath != "" {
+		if waivers, err = report.ReadWaivers(waiversPath); err != nil {
 			return 2, err
 		}
 	}
@@ -204,6 +221,7 @@ func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath strin
 		return 2, err
 	}
 	d := report.Build(p, r, base)
+	d.ApplyWaivers(waivers)
 	var routesJSON []byte
 	if routesPath != "" {
 		routesJSON, _ = os.ReadFile(routesPath)
@@ -231,6 +249,9 @@ func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath strin
 		if d.Compared && x.New {
 			tag = " (new)"
 		}
+		if d.Waived[x.ID] {
+			tag = " (waived)"
+		}
 		fmt.Printf("  %-8s %s%s\n", strings.ToUpper(x.Severity), x.Title, tag)
 	}
 	for _, x := range d.Fixed {
@@ -239,7 +260,10 @@ func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath strin
 	for _, x := range d.Untested {
 		fmt.Printf("  UNPROVEN %s\n", x.Title)
 	}
-	fmt.Printf("\nReport: %s\nProof of concept: %s\n", filepath.Join(out, report.HTMLFile), filepath.Join(out, report.ReproduceFile))
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		printGitHubAnnotations(d)
+	}
+	fmt.Printf("\nReport: %s\nProof of concept: %s\nCI results: %s\n", filepath.Join(out, report.HTMLFile), filepath.Join(out, report.ReproduceFile), filepath.Join(out, report.JUnitFile))
 	for _, x := range d.Whitebox {
 		fmt.Printf("  %-8s %s\n", strings.ToUpper(x.Severity), x.Title)
 	}
@@ -251,6 +275,32 @@ func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath strin
 		return 3, nil
 	}
 	return 0, nil
+}
+
+// printGitHubAnnotations emits workflow commands GitHub Actions renders as
+// inline error/warning annotations on the run, so findings surface on the PR
+// itself and not only in the uploaded artifacts.
+func printGitHubAnnotations(d *report.Doc) {
+	esc := func(s string) string {
+		s = strings.ReplaceAll(s, "%", "%25")
+		s = strings.ReplaceAll(s, "\r", "")
+		return strings.ReplaceAll(s, "\n", "%0A")
+	}
+	for _, x := range d.Findings {
+		if d.Waived[x.ID] {
+			continue
+		}
+		level := "warning"
+		if x.Severity == "critical" || x.Severity == "high" {
+			level = "error"
+		}
+		fmt.Printf("::%s title=TrustProof %s (%s)::%s\n", level, strings.ToUpper(x.Severity), x.ID, esc(x.Title+" — "+x.What))
+	}
+	for _, p := range d.Posture {
+		if (p.Severity == "critical" || p.Severity == "high") && !d.Waived[p.ID] {
+			fmt.Printf("::error title=TrustProof posture %s::%s\n", strings.ToUpper(p.Severity), esc(p.Title+" — "+p.Detail))
+		}
+	}
 }
 
 func showPlan(p *policy.Policy, writes bool) {
@@ -344,7 +394,7 @@ func runDemo(ctx context.Context, args []string) (int, error) {
 	}
 	p.Target.BaseURL = "http://" + l.Addr().String()
 	p.Target.MCPURL = p.Target.BaseURL + "/mcp"
-	return execute(ctx, p, *out, *key, *base, *browse, "", "", engine.Options{Writes: true, Posture: true, Recon: !*noRecon, Bypass: true})
+	return execute(ctx, p, *out, *key, *base, "", *browse, "", "", engine.Options{Writes: true, Posture: true, Recon: !*noRecon, Bypass: true})
 }
 
 func initPolicy(args []string) error {
@@ -352,31 +402,50 @@ func initPolicy(args []string) error {
 	laravel := f.String("laravel", "", "output of php artisan route:list --json")
 	openapi := f.String("openapi", "", "OpenAPI 3 file")
 	har := f.String("har", "", "a captured HAR file (browser DevTools: Network → Export HAR)")
+	openapiURL := f.String("openapi-url", "", "fetch a live OpenAPI/Swagger JSON URL and draft from it")
+	graphqlURL := f.String("graphql-url", "", "run GraphQL introspection against a live endpoint and draft from it")
 	out := f.String("out", "trustproof.yml", "policy file to create")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
 	given := 0
-	for _, s := range []string{*laravel, *openapi, *har} {
+	for _, s := range []string{*laravel, *openapi, *har, *openapiURL, *graphqlURL} {
 		if s != "" {
 			given++
 		}
 	}
 	if given != 1 {
-		return errors.New("give exactly one of --laravel, --openapi, or --har")
+		return errors.New("give exactly one of --laravel, --openapi, --har, --openapi-url, or --graphql-url")
 	}
-	src, err := os.ReadFile(*laravel + *openapi + *har)
-	if err != nil {
-		return err
-	}
-	read := importer.Laravel
+	var text string
+	var err error
 	switch {
-	case *openapi != "":
-		read = importer.OpenAPI
-	case *har != "":
-		read = importer.HAR
+	case *graphqlURL != "":
+		intro, ferr := introspectGraphQL(*graphqlURL)
+		if ferr != nil {
+			return ferr
+		}
+		text, err = importer.GraphQL(intro, *graphqlURL)
+	case *openapiURL != "":
+		body, ferr := fetchURL(*openapiURL)
+		if ferr != nil {
+			return ferr
+		}
+		text, err = importer.OpenAPI(body)
+	default:
+		src, rerr := os.ReadFile(*laravel + *openapi + *har)
+		if rerr != nil {
+			return rerr
+		}
+		read := importer.Laravel
+		switch {
+		case *openapi != "":
+			read = importer.OpenAPI
+		case *har != "":
+			read = importer.HAR
+		}
+		text, err = read(src)
 	}
-	text, err := read(src)
 	if err != nil {
 		return err
 	}
@@ -390,6 +459,43 @@ func initPolicy(args []string) error {
 	}
 	fmt.Printf("Wrote %s. Open it and finish the lines marked TODO.\n", *out)
 	return nil
+}
+
+// fetchURL downloads an API description (OpenAPI/Swagger JSON) from a URL.
+func fetchURL(url string) ([]byte, error) {
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		return nil, fmt.Errorf("could not fetch %s: %w", url, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return nil, fmt.Errorf("fetching %s returned HTTP %d", url, resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+}
+
+// introspectGraphQL sends the standard introspection query to a GraphQL
+// endpoint and returns the raw response for the importer to parse.
+func introspectGraphQL(endpoint string) ([]byte, error) {
+	const q = `query{__schema{queryType{name} types{kind name fields{name args{name type{kind name ofType{kind name ofType{kind name ofType{kind name}}}}} type{kind name ofType{kind name ofType{kind name ofType{kind name}}}}}}}}`
+	body, _ := json.Marshal(map[string]string{"query": q})
+	client := &http.Client{Timeout: 30 * time.Second}
+	req, err := http.NewRequest("POST", endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("could not reach the GraphQL endpoint %s: %w", endpoint, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return nil, fmt.Errorf("introspection against %s returned HTTP %d (introspection may be disabled)", endpoint, resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 }
 
 func whiteboxCmd(args []string) (int, error) {

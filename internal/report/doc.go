@@ -43,6 +43,8 @@ type Doc struct {
 	Whitebox       []whitebox.Finding `json:"whitebox,omitempty"`
 	WhiteboxCounts map[string]int     `json:"whitebox_counts,omitempty"`
 	Skipped        []string           `json:"not_run,omitempty"`
+	Waived         map[string]bool    `json:"waived,omitempty"`
+	WaiveReasons   map[string]string  `json:"waive_reasons,omitempty"`
 	Tests          []*engine.Test     `json:"tests"`
 }
 
@@ -200,16 +202,50 @@ func Build(p *policy.Policy, run *engine.Run, base *Doc) *Doc {
 	if base != nil {
 		d.compare(base)
 	}
+	d.decideResult()
+	return d
+}
+
+// decideResult sets passed/failed/incomplete from the current findings, honoring
+// waivers: a run whose only findings are waived is not "failed".
+func (d *Doc) decideResult() {
+	active := 0
+	for _, f := range d.Findings {
+		if !d.Waived[f.ID] {
+			active++
+		}
+	}
 	open := d.Counts["suspected"] + d.Counts["inconclusive"] + d.Counts["broken"]
 	switch {
-	case len(d.Findings) > 0:
+	case active > 0:
 		d.Result = "failed"
 	case open > 0 || len(d.Skipped) > 0 || d.Counts["held"] == 0:
 		d.Result = "incomplete"
 	default:
 		d.Result = "passed"
 	}
-	return d
+}
+
+// ApplyWaivers marks findings and posture items whose ID appears in the waiver
+// set as accepted, so they no longer fail the build. Waived findings stay in the
+// report (visible, labelled, with the reason) rather than vanishing, so an
+// accepted risk is auditable. Call it right after Build.
+func (d *Doc) ApplyWaivers(waivers map[string]string) {
+	if len(waivers) == 0 {
+		return
+	}
+	d.Waived = map[string]bool{}
+	d.WaiveReasons = map[string]string{}
+	for id, reason := range waivers {
+		d.Waived[id] = true
+		d.WaiveReasons[id] = reason
+	}
+	for _, f := range d.Findings {
+		if d.Waived[f.ID] {
+			f.New = false // a waived finding never counts as new
+		}
+	}
+	d.decideResult()
 }
 
 // compare marks what is new, and only calls something fixed when the same
@@ -266,16 +302,22 @@ func (d *Doc) AttachWhitebox(fs []whitebox.Finding) {
 // SevereWhitebox is true when the source analysis found a high-severity lead.
 func (d *Doc) SevereWhitebox() bool { return d.WhiteboxCounts["high"] > 0 }
 
-// SeverePosture is true when a posture check found a critical or high issue.
+// SeverePosture is true when a non-waived posture check found a critical or
+// high issue.
 func (d *Doc) SeverePosture() bool {
-	return d.PostureCounts["critical"] > 0 || d.PostureCounts["high"] > 0
+	for _, p := range d.Posture {
+		if (p.Severity == "critical" || p.Severity == "high") && !d.Waived[p.ID] {
+			return true
+		}
+	}
+	return false
 }
 
-// NewFindings counts findings the baseline did not have.
+// NewFindings counts findings the baseline did not have and that are not waived.
 func (d *Doc) NewFindings() int {
 	n := 0
 	for _, f := range d.Findings {
-		if f.New {
+		if f.New && !d.Waived[f.ID] {
 			n++
 		}
 	}

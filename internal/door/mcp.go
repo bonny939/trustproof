@@ -65,10 +65,7 @@ func readEvents(r io.Reader) ([]byte, bool, error) {
 }
 
 func (c *Client) rpc(ctx context.Context, id policy.Identity, st *mcpState, method, name string, params map[string]any, notify bool) (*Reply, error) {
-	h := map[string]string{}
-	for k, v := range c.auth[id.Name] {
-		h[k] = v
-	}
+	h := c.AuthFor(id.Name)
 	h["Accept"] = "application/json, text/event-stream"
 	msg := map[string]any{"jsonrpc": "2.0", "method": method}
 	if !notify {

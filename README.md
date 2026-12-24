@@ -71,7 +71,12 @@ trustproof.exe demo --fixed --out fixed --baseline trustproof-demo\evidence.json
 
    The second form also tests operations that change data.
 
-For any other framework, use `init --openapi api.json`.
+For any other framework, use `init --openapi api.json`, or draft straight from a running system:
+
+```
+trustproof init --openapi-url https://staging.example.com/openapi.json
+trustproof init --graphql-url https://staging.example.com/graphql   # uses schema introspection
+```
 
 ## The policy
 
@@ -87,6 +92,9 @@ For any other framework, use `init --openapi api.json`.
 | `release` | Version being tested. Can also be given as `--release` |
 | `reset` | A call that puts test data back. Strongly recommended for write tests |
 | `refused_status` | Extra status codes that count as a refusal in your app |
+| `concurrency` | Requests in flight at once (the rate limit still applies). 0 or 1 is sequential |
+| `max_requests` | Hard ceiling on total requests to the target (0 = no ceiling) |
+| `workflows` | Multi-step checks: `setup` operations run first, then `step` is attempted `as` an identity and judged against `expect` (catches self-approval and other sequenced breaks) |
 
 ## What the results mean
 
@@ -192,20 +200,29 @@ Keep the `.key` file secret and out of Git. Share the `.pub` file. The signature
   with: { sarif_file: trustproof-report/results.sarif }
 ```
 
-## Built-in limits
+## Built-in limits and guardrails
 
-- It only contacts the addresses in the policy and never follows redirects.
+- It only contacts the hosts named in the policy (base, MCP, GraphQL) and never follows redirects; a request to any other host is refused before it is sent.
+- `target.max_requests` (or `--max-requests`) caps the total requests a run may send, so a large matrix cannot turn into an accidental load test.
 - Screenshots and the PDF are produced by a local Chrome you already have; nothing is sent anywhere.
 - It will not touch production unless told to, and never runs write tests there.
 - Write tests are off unless you pass `--allow-writes`.
 - Credentials are removed from every file it writes. Record content is not, so use invented data.
+
+## Speed, false positives, and CI
+
+- `target.concurrency` sends requests through a bounded worker pool while keeping the global `requests_per_second` rate, so large matrices finish faster without hitting the target harder. Results are identical to a sequential run.
+- Every finding is re-run (the confirm pass) and any leak that will not reproduce is downgraded to "suspected" rather than reported as confirmed. Turn it off with `--no-confirm`.
+- `--baseline evidence.json` fails the build only on findings that are new since that run.
+- `--waivers file.txt` lists accepted finding IDs (`TP-XXXXXXXX`, one per line, optional reason); they stay visible in the report but no longer fail CI.
+- Alongside the SARIF, each run writes `results.junit.xml`; under GitHub Actions, findings also print as inline annotations.
 
 ## What it does not do yet
 
 - Creating a record inside another tenant is only partly covered: it reports "suspected", because there is no record to read back.
 - Lists are checked on the first page only. If a record is not there, the result is "inconclusive".
 - Markers inside PDF, Excel or zip downloads are not found.
-- Sign-in works with a token or fixed headers. Cookie sessions need the cookie pasted into a header, and CSRF tokens are not fetched.
+- Session apps are supported: a login's `Set-Cookie` and an optional CSRF token (`login.csrf_field` / `csrf_header`) are captured and replayed, and `login.refresh_seconds` re-signs in on a cadence for long runs. Per-request CSRF rotation mid-scan is not followed.
 - The reproduction script covers the findings only, not every test. For the full retest, run `trustproof run` again.
 - On web pages it searches for the marker and for hidden values it knows from the API. It does not click through pages or run scripts.
 - Agent tools are tested over HTTP. Tools that need `x-mcp-header` parameters are not supported.

@@ -1,0 +1,99 @@
+# GoReleaser builds, signs and publishes TrustProof releases.
+# A signed release is what a buyer's security team checks before running a
+# binary: reproducible builds, a checksummed archive, an SBOM, a keyless cosign
+# signature, and SLSA build provenance (emitted by the release workflow).
+#
+# Try it locally without publishing:  goreleaser release --snapshot --clean
+version: 2
+
+project_name: trustproof
+
+before:
+  hooks:
+    - go mod tidy
+    - go test ./...
+
+builds:
+  - id: trustproof
+    main: .
+    binary: trustproof
+    env:
+      - CGO_ENABLED=0
+    # -trimpath plus pinned flags keep the build reproducible.
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+
+archives:
+  - id: trustproof
+    name_template: "trustproof_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        format: zip
+
+checksum:
+  name_template: "SHA256SUMS.txt"
+  algorithm: sha256
+
+# A CycloneDX software bill of materials per archive, so downstream users can
+# scan exactly what shipped.
+sboms:
+  - artifacts: archive
+
+# Keyless cosign signatures over the checksum file and the archives. Verify with:
+#   cosign verify-blob --certificate-identity-regexp '.*' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+#     --signature <sig> --certificate <cert> SHA256SUMS.txt
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sig"
+    certificate: "${artifact}.pem"
+    args:
+      - sign-blob
+      - "--yes"
+      - "--output-signature=${signature}"
+      - "--output-certificate=${certificate}"
+      - "${artifact}"
+    artifacts: checksum
+    output: true
+
+# Homebrew tap: `brew install bonny939/tap/trustproof` once the tap repo exists.
+brews:
+  - name: trustproof
+    repository:
+      owner: bonny939
+      name: homebrew-tap
+    homepage: "https://trustproof.dev"
+    description: "Prove your application enforces its own authorization rules"
+    license: "AGPL-3.0-or-later"
+    commit_author:
+      name: goreleaser
+      email: releases@trustproof.dev
+    test: |
+      system "#{bin}/trustproof", "version"
+
+# Scoop bucket for Windows: `scoop install trustproof` after adding the bucket.
+scoops:
+  - repository:
+      owner: bonny939
+      name: scoop-bucket
+    homepage: "https://trustproof.dev"
+    description: "Prove your application enforces its own authorization rules"
+    license: "AGPL-3.0-or-later"
+
+release:
+  github:
+    owner: bonny939
+    name: trustproof
+  draft: false
+  prerelease: auto
+  footer: |
+    ---
+    Verify this release:
+      cosign verify-blob --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+        --certificate-identity-regexp 'https://github.com/bonny939/trustproof' \
+        --signature SHA256SUMS.txt.sig --certificate SHA256SUMS.txt.pem SHA256SUMS.txt
+    SLSA provenance is attached as multiple.intoto.jsonl.

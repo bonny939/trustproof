@@ -50,6 +50,7 @@ type Policy struct {
 	Records       []Record     `json:"records"`
 	Operations    []Operation  `json:"operations"`
 	Permissions   []Permission `json:"permissions"`
+	Workflows     []Workflow   `json:"workflows"`
 
 	SHA256 string `json:"-"`
 	Path   string `json:"-"`
@@ -61,6 +62,14 @@ type Target struct {
 	MCPURL            string  `json:"mcp_url"`
 	RequestsPerSecond float64 `json:"requests_per_second"`
 	TimeoutSeconds    int     `json:"timeout_seconds"`
+	// MaxRequests is a hard ceiling on the total number of requests a run may
+	// send to this target. 0 means no ceiling. It is a guardrail against a
+	// misconfigured matrix hammering a live system; --max-requests overrides it.
+	MaxRequests int `json:"max_requests"`
+	// Concurrency is how many requests may be in flight at once. 0 or 1 keeps
+	// the original strictly-sequential behaviour. The global rate limit still
+	// applies, so this speeds up large matrices without raising the request rate.
+	Concurrency int `json:"concurrency"`
 	// TenantKey names a request value that carries the tenant, such as the
 	// X-Tenant-ID header. When set, TrustProof tests whether the server scopes
 	// data by this client-supplied value instead of by the session (CWE-639,
@@ -103,6 +112,16 @@ type Login struct {
 	Path       string         `json:"path"`
 	Body       map[string]any `json:"body"`
 	TokenField string         `json:"token_field"`
+	// CSRFField is a JSON path in the login response holding a CSRF token; when
+	// set, the token is sent on every later request in the CSRFHeader (default
+	// X-CSRF-Token). This is what session-and-form apps need to pass writes.
+	CSRFField  string `json:"csrf_field"`
+	CSRFHeader string `json:"csrf_header"`
+	// RefreshSeconds re-signs in this identity once its session is older than
+	// this many seconds, so a long scan does not silently start getting 401s
+	// (which would under-report). 0 means never refresh. Refresh is by elapsed
+	// time only, never in reaction to a refusal, so it can never mask a finding.
+	RefreshSeconds int `json:"refresh_seconds"`
 }
 
 type Record struct {
@@ -162,6 +181,22 @@ func (o Operation) Doors() []string {
 		d = append(d, "web")
 	}
 	return d
+}
+
+// Workflow is a multi-step authorization check: some privilege breaks only
+// appear in sequence, where one action is reachable only after another has put
+// the record into the right state. The setup operations are run first (each as
+// a user allowed to perform it), then the step under test is attempted as the
+// named identity, and the result is judged against expect. Example: a staff
+// member submits an invoice (setup), then tries to approve their own submission
+// (step) when only a manager may approve (expect: refuse).
+type Workflow struct {
+	Name   string   `json:"name"`
+	Record string   `json:"record"` // record all steps act on
+	Setup  []string `json:"setup"`  // operations to run first, as their allowed actor
+	Step   string   `json:"step"`   // the operation under test
+	As     string   `json:"as"`     // identity that attempts the step (default anonymous)
+	Expect string   `json:"expect"` // refuse (default) or allow
 }
 
 type Permission struct {
@@ -259,6 +294,12 @@ func (p *Policy) validate() error {
 	}
 	if p.Target.TimeoutSeconds <= 0 {
 		p.Target.TimeoutSeconds = 20
+	}
+	if p.Target.MaxRequests < 0 {
+		add("target.max_requests must be 0 (no ceiling) or a positive number")
+	}
+	if p.Target.Concurrency < 0 {
+		add("target.concurrency must be 0 (sequential) or a positive number")
 	}
 
 	roles := map[string]bool{Anonymous: true}
@@ -403,6 +444,36 @@ func (p *Policy) validate() error {
 		}
 		if r.Except == Own && r.Where == Own {
 			add("%s: where own and except own cancel out", where)
+		}
+	}
+	for i := range p.Workflows {
+		wf := &p.Workflows[i]
+		where := fmt.Sprintf("workflows[%d]", i+1)
+		if wf.Name == "" {
+			add("%s: name is required", where)
+		}
+		if !names[wf.Record] {
+			add("%s: record %q is not defined", where, wf.Record)
+		}
+		if _, ok := ops[wf.Step]; !ok {
+			add("%s: step %q is not an operation", where, wf.Step)
+		}
+		for _, s := range wf.Setup {
+			if _, ok := ops[s]; !ok {
+				add("%s: setup operation %q is not defined", where, s)
+			}
+		}
+		if wf.As != "" && wf.As != Anonymous {
+			if _, ok := people[wf.As]; !ok {
+				add("%s: as %q is not one of the identities", where, wf.As)
+			}
+		}
+		switch wf.Expect {
+		case "", "refuse":
+			wf.Expect = "refuse"
+		case "allow":
+		default:
+			add("%s: expect must be refuse or allow", where)
 		}
 	}
 	if len(bad) > 0 {

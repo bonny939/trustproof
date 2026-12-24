@@ -10,8 +10,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -78,13 +80,18 @@ type data struct {
 	Reports   map[string]*Report  `json:"reports"`
 	Sessions  map[string]*Session `json:"sessions"`
 	ScanMonth map[string]int      `json:"scan_month"` // key: userID|YYYY-MM
+	// Processed records billing-event ids already handled, so a replayed or
+	// duplicated webhook cannot act twice (Paystack can resend an event).
+	Processed map[string]bool `json:"processed_events"`
 }
 
 type Store struct {
-	mu   sync.Mutex
-	dir  string
-	path string
-	d    *data
+	mu         sync.Mutex
+	dir        string
+	path       string
+	d          *data
+	lastBackup time.Time
+	auditMu    sync.Mutex
 }
 
 func OpenStore(dir string) (*Store, error) {
@@ -93,7 +100,7 @@ func OpenStore(dir string) (*Store, error) {
 	}
 	s := &Store{dir: dir, path: filepath.Join(dir, "store.json"),
 		d: &data{Users: map[string]*User{}, Targets: map[string]*Target{}, Reports: map[string]*Report{},
-			Sessions: map[string]*Session{}, ScanMonth: map[string]int{}}}
+			Sessions: map[string]*Session{}, ScanMonth: map[string]int{}, Processed: map[string]bool{}}}
 	b, err := os.ReadFile(s.path)
 	if err == nil {
 		if err := json.Unmarshal(b, s.d); err != nil {
@@ -102,10 +109,14 @@ func OpenStore(dir string) (*Store, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
+	if s.d.Processed == nil {
+		s.d.Processed = map[string]bool{}
+	}
 	return s, nil
 }
 
-// flush writes the store atomically (temp file then rename).
+// flush writes the store atomically (temp file then rename) and keeps a daily
+// backup, so a corrupted or lost store.json is recoverable.
 func (s *Store) flush() error {
 	b, err := json.MarshalIndent(s.d, "", "  ")
 	if err != nil {
@@ -115,7 +126,64 @@ func (s *Store) flush() error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.path)
+	if err := os.Rename(tmp, s.path); err != nil {
+		return err
+	}
+	s.backup(b)
+	return nil
+}
+
+// backup keeps one snapshot per day under backups/, pruned to the last 14. It
+// is best-effort: a backup failure never fails the write that triggered it.
+func (s *Store) backup(b []byte) {
+	if time.Since(s.lastBackup) < 24*time.Hour {
+		return
+	}
+	dir := filepath.Join(s.dir, "backups")
+	if os.MkdirAll(dir, 0o755) != nil {
+		return
+	}
+	name := filepath.Join(dir, "store-"+time.Now().UTC().Format("2006-01-02")+".json")
+	if os.WriteFile(name, b, 0o600) != nil {
+		return
+	}
+	s.lastBackup = time.Now()
+	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 14 {
+		for _, e := range entries[:len(entries)-14] { // ReadDir is name-sorted, dates sort chronologically
+			os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+// SeenEvent reports whether a billing event id has already been processed, and
+// records it if not. The first call for an id returns false (process it); every
+// later call returns true (skip it). This makes webhook handling idempotent.
+func (s *Store) SeenEvent(evID string) bool {
+	if evID == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.d.Processed[evID] {
+		return true
+	}
+	s.d.Processed[evID] = true
+	s.flush()
+	return false
+}
+
+// Audit appends a line to an append-only security log: who did what, when. It
+// is best-effort and never blocks or fails the action it records.
+func (s *Store) Audit(action, uid, detail string) {
+	s.auditMu.Lock()
+	defer s.auditMu.Unlock()
+	f, err := os.OpenFile(filepath.Join(s.dir, "audit.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	detail = strings.ReplaceAll(detail, "\n", " ")
+	fmt.Fprintf(f, "%s\t%s\t%s\t%s\n", time.Now().UTC().Format(time.RFC3339), action, uid, detail)
 }
 
 func id() string {
