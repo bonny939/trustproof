@@ -177,6 +177,10 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 		o.Log("Running the mass-assignment battery (BOPLA) on allowed writes")
 		x.runMassAssign(ctx)
 	}
+	if o.Writes && len(p.Workflows) > 0 {
+		o.Log("Running multi-step workflow checks")
+		x.runWorkflows(ctx)
+	}
 	if o.Bypass {
 		o.Log("Running the bypass battery on refusals that held")
 		x.runBypass(ctx)

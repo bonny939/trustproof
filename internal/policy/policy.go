@@ -50,6 +50,7 @@ type Policy struct {
 	Records       []Record     `json:"records"`
 	Operations    []Operation  `json:"operations"`
 	Permissions   []Permission `json:"permissions"`
+	Workflows     []Workflow   `json:"workflows"`
 
 	SHA256 string `json:"-"`
 	Path   string `json:"-"`
@@ -180,6 +181,22 @@ func (o Operation) Doors() []string {
 		d = append(d, "web")
 	}
 	return d
+}
+
+// Workflow is a multi-step authorization check: some privilege breaks only
+// appear in sequence, where one action is reachable only after another has put
+// the record into the right state. The setup operations are run first (each as
+// a user allowed to perform it), then the step under test is attempted as the
+// named identity, and the result is judged against expect. Example: a staff
+// member submits an invoice (setup), then tries to approve their own submission
+// (step) when only a manager may approve (expect: refuse).
+type Workflow struct {
+	Name   string   `json:"name"`
+	Record string   `json:"record"` // record all steps act on
+	Setup  []string `json:"setup"`  // operations to run first, as their allowed actor
+	Step   string   `json:"step"`   // the operation under test
+	As     string   `json:"as"`     // identity that attempts the step (default anonymous)
+	Expect string   `json:"expect"` // refuse (default) or allow
 }
 
 type Permission struct {
@@ -427,6 +444,36 @@ func (p *Policy) validate() error {
 		}
 		if r.Except == Own && r.Where == Own {
 			add("%s: where own and except own cancel out", where)
+		}
+	}
+	for i := range p.Workflows {
+		wf := &p.Workflows[i]
+		where := fmt.Sprintf("workflows[%d]", i+1)
+		if wf.Name == "" {
+			add("%s: name is required", where)
+		}
+		if !names[wf.Record] {
+			add("%s: record %q is not defined", where, wf.Record)
+		}
+		if _, ok := ops[wf.Step]; !ok {
+			add("%s: step %q is not an operation", where, wf.Step)
+		}
+		for _, s := range wf.Setup {
+			if _, ok := ops[s]; !ok {
+				add("%s: setup operation %q is not defined", where, s)
+			}
+		}
+		if wf.As != "" && wf.As != Anonymous {
+			if _, ok := people[wf.As]; !ok {
+				add("%s: as %q is not one of the identities", where, wf.As)
+			}
+		}
+		switch wf.Expect {
+		case "", "refuse":
+			wf.Expect = "refuse"
+		case "allow":
+		default:
+			add("%s: expect must be refuse or allow", where)
 		}
 	}
 	if len(bad) > 0 {
