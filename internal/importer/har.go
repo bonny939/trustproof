@@ -15,7 +15,35 @@ import (
 // path, notes which requests carried a body and whether an Authorization bearer
 // was seen, and lists the concrete ids it observed so they can seed records.
 // Who may do what is still the owner's decision and is never guessed.
-func HAR(src []byte) (string, error) {
+// HAR drafts a policy from a captured HAR file (browser or proxy export).
+func HAR(src []byte) (string, error) { return harImport(src, false) }
+
+// HARMobile is HAR for a mobile-app capture (mitmproxy, Charles, Burp exported
+// as HAR). A phone's traffic is mostly third-party telemetry and crash
+// reporting; in mobile mode those hosts are dropped so the draft is the app's
+// own backend, which is where mobile authorization actually lives.
+func HARMobile(src []byte) (string, error) { return harImport(src, true) }
+
+// noisyHost reports whether a host is third-party telemetry rather than the
+// app's own backend, so a mobile capture can be reduced to the API under test.
+func noisyHost(host string) bool {
+	host = strings.ToLower(host)
+	for _, n := range []string{
+		"google-analytics.com", "googletagmanager.com", "doubleclick.net", "googlesyndication.com",
+		"crashlytics.com", "firebaseio.com", "firebaseinstallations", "firebaseremoteconfig",
+		"app-measurement.com", "sentry.io", "bugsnag.com", "appsflyer.com", "adjust.com",
+		"branch.io", "amplitude.com", "mixpanel.com", "segment.io", "segment.com",
+		"facebook.com", "graph.facebook", "fbcdn.net", "onesignal.com", "flurry.com",
+		"gstatic.com", "googleapis.com", "apple.com", "icloud.com", "cloudfront.net",
+	} {
+		if strings.Contains(host, n) {
+			return true
+		}
+	}
+	return false
+}
+
+func harImport(src []byte, mobile bool) (string, error) {
 	var h struct {
 		Log struct {
 			Entries []struct {
@@ -57,6 +85,9 @@ func HAR(src []byte) (string, error) {
 		u, err := url.Parse(e.Request.URL)
 		if err != nil {
 			continue
+		}
+		if mobile && noisyHost(u.Host) {
+			continue // third-party telemetry, not the app's backend
 		}
 		path := u.Path
 		if !apiish(path, e.Response.Content.MimeType) {

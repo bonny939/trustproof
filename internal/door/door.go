@@ -5,11 +5,14 @@ package door
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -68,18 +71,49 @@ func New(p *policy.Policy) *Client {
 			hosts[h] = true
 		}
 	}
+	for i := range p.Reachability {
+		if h := hostOf(p.Reachability[i].URL); h != "" {
+			hosts[h] = true // reachability deliberately probes declared off-target hosts
+		}
+	}
+	hc := &http.Client{
+		Timeout: time.Duration(p.Target.TimeoutSeconds) * time.Second,
+		// Never follow a redirect: it could lead off the agreed target.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	if tlsConf := clientTLS(p.Target); tlsConf != nil {
+		hc.Transport = &http.Transport{TLSClientConfig: tlsConf}
+	}
 	return &Client{
 		p:     p,
 		auth:  map[string]map[string]string{},
 		mcp:   map[string]*mcpState{},
 		hosts: hosts,
 		limit: p.Target.MaxRequests,
-		http: &http.Client{
-			Timeout: time.Duration(p.Target.TimeoutSeconds) * time.Second,
-			// Never follow a redirect: it could lead off the agreed target.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
+		http:  hc,
 	}
+}
+
+// clientTLS builds a TLS config with a client certificate for mutual TLS, when
+// the target requires one. Returns nil when no client cert is configured.
+func clientTLS(t policy.Target) *tls.Config {
+	if t.ClientCert == "" || t.ClientKey == "" {
+		return nil
+	}
+	cert, err := tls.LoadX509KeyPair(t.ClientCert, t.ClientKey)
+	if err != nil {
+		return nil // a bad path surfaces as connection failures, reported per request
+	}
+	conf := &tls.Config{Certificates: []tls.Certificate{cert}}
+	if t.ClientCA != "" {
+		if pem, err := os.ReadFile(t.ClientCA); err == nil {
+			pool := x509.NewCertPool()
+			if pool.AppendCertsFromPEM(pem) {
+				conf.RootCAs = pool
+			}
+		}
+	}
+	return conf
 }
 
 func hostOf(raw string) string {
@@ -126,6 +160,32 @@ func (c *Client) buildAuth(ctx context.Context, id policy.Identity) (map[string]
 		}
 		h[k] = x
 		c.secret(x)
+	}
+	// HMAC signing: carry the scheme in reserved header keys that send() reads
+	// and strips. It stays strictly per identity because it lives in that
+	// identity's header map.
+	if id.Auth != nil && id.Auth.HMAC != nil {
+		hm := id.Auth.HMAC
+		sec, err := policy.ExpandEnv(hm.Secret)
+		if err != nil {
+			return nil, fmt.Errorf("identity %q: %w", id.Name, err)
+		}
+		c.secret(sec)
+		h[hmacSecret] = sec
+		h[hmacHeader] = orElse(hm.Header, "X-Signature")
+		h[hmacAlgo] = orElse(hm.Algo, "sha256")
+		h[hmacTemplate] = orElse(hm.Template, "{method}\n{path}\n{body}")
+		h[hmacPrefix] = hm.Prefix
+		h[hmacTSHeader] = hm.TimestampHeader
+	}
+	// OAuth2: fetch a bearer token with the client-credentials or password grant.
+	if id.Auth != nil && id.Auth.OAuth2 != nil {
+		tok, err := c.oauthToken(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		h["Authorization"] = "Bearer " + tok
+		c.secret(tok)
 	}
 	if id.Login == nil {
 		return h, nil
@@ -289,20 +349,40 @@ func (c *Client) wait(ctx context.Context) error {
 }
 
 // send makes one request, waiting and retrying if told to slow down.
+// Reach attempts a plain GET to an absolute URL as the given identity, for a
+// segmentation test. The reachability host is already on the allowlist. A
+// connection or transport failure is reported as a refusal (the target was not
+// reachable), which is the secure outcome for an expect:refuse check.
+func (c *Client) Reach(ctx context.Context, id policy.Identity, rawurl string) (*Reply, error) {
+	rep, err := c.send(ctx, "GET", rawurl, nil, c.AuthFor(id.Name))
+	if err != nil {
+		return &Reply{Outcome: Refused, Why: "could not connect: " + err.Error()}, nil
+	}
+	return rep, nil
+}
+
 func (c *Client) send(ctx context.Context, method, addr string, body any, headers map[string]string) (*Reply, error) {
 	var payload []byte
 	if body != nil {
-		var err error
-		if payload, err = json.Marshal(body); err != nil {
-			return nil, err
+		if s, ok := body.(string); ok {
+			payload = []byte(s) // raw body (form-encoded, already-serialized)
+		} else {
+			var err error
+			if payload, err = json.Marshal(body); err != nil {
+				return nil, err
+			}
 		}
 	}
 	// Guardrail: never leave the agreed target. Every request host must be one
-	// of the hosts named in the policy (base, MCP, GraphQL). A crafted path or a
-	// future transform that tried to reach elsewhere is refused here.
+	// of the hosts named in the policy (base, MCP, GraphQL, declared reachability).
+	// A crafted path or a future transform that tried to reach elsewhere is
+	// refused here.
 	if len(c.hosts) > 0 && !c.hosts[hostOf(addr)] {
 		return nil, fmt.Errorf("refusing to send to %s: not the authorized target host", hostOf(addr))
 	}
+	// Apply per-identity HMAC signing (and strip the reserved keys) now that the
+	// method, path and body are known.
+	signHMAC(headers, method, addr, payload)
 	// The request ceiling is enforced inside reserve(), atomically with the
 	// rate-limit reservation, so it holds under concurrency too.
 	for try := 0; ; try++ {
@@ -387,6 +467,9 @@ func (c *Client) Call(ctx context.Context, door string, id policy.Identity, op p
 	}
 	if door == "graphql" {
 		return c.callGraphQL(ctx, id, op, r)
+	}
+	if door == "grpc" {
+		return c.callGRPC(ctx, id, op, r)
 	}
 	call := op.HTTP
 	auth := c.AuthFor(id.Name)

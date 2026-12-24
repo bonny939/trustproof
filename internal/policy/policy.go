@@ -51,6 +51,7 @@ type Policy struct {
 	Operations    []Operation  `json:"operations"`
 	Permissions   []Permission `json:"permissions"`
 	Workflows     []Workflow   `json:"workflows"`
+	Reachability  []ReachCheck `json:"reachability"`
 
 	SHA256 string `json:"-"`
 	Path   string `json:"-"`
@@ -85,16 +86,28 @@ type Target struct {
 	// every identity runs the query, and a leak is the victim's canary coming
 	// back in the response.
 	GraphQLURL string `json:"graphql_url"`
+	// Client certificate for mutual TLS, when the target requires it to be
+	// reached at all. Paths to PEM files; ClientCA is optional (to trust a
+	// private CA). Applied to the whole run's transport.
+	ClientCert string `json:"client_cert"`
+	ClientKey  string `json:"client_key"`
+	ClientCA   string `json:"client_ca"`
 }
 
 type Identity struct {
-	Name         string         `json:"name"`
-	Tenant       string         `json:"tenant"`
-	TenantID     string         `json:"tenant_id"` // concrete value the server would see for this tenant (for tenant-key tests)
-	Role         string         `json:"role"`
+	Name     string `json:"name"`
+	Tenant   string `json:"tenant"`
+	TenantID string `json:"tenant_id"` // concrete value the server would see for this tenant (for tenant-key tests)
+	Role     string `json:"role"`
+	// Groups are the directory (AD/LDAP) or application groups this identity
+	// belongs to. A permission's allow list matches the identity's role or any
+	// of its groups, so group-based (AD/LDAP-backed) authorization is tested the
+	// same way role-based authorization is.
+	Groups       []string       `json:"groups"`
 	Headers      map[string]Str `json:"headers"`
 	Login        *Login         `json:"login"`
 	BrowserLogin *BrowserLogin  `json:"browser_login"`
+	Auth         *Auth          `json:"auth"`
 }
 
 // BrowserLogin drives a real sign-in form in the browser: it types the user
@@ -151,17 +164,18 @@ type GraphQLCall struct {
 }
 
 type Operation struct {
-	Name          string    `json:"name"`
-	On            string    `json:"acts_on"`
-	Kind          string    `json:"kind"`
-	HTTP          *HTTPCall `json:"http"`
-	Web           *HTTPCall `json:"web"`
-	MCP           *MCPCall  `json:"mcp"`
+	Name          string       `json:"name"`
+	On            string       `json:"acts_on"`
+	Kind          string       `json:"kind"`
+	HTTP          *HTTPCall    `json:"http"`
+	Web           *HTTPCall    `json:"web"`
+	MCP           *MCPCall     `json:"mcp"`
 	GraphQL       *GraphQLCall `json:"graphql"`
-	Check         string    `json:"check"`
-	Destructive   bool      `json:"destructive"`
-	RefusedStatus []int     `json:"refused_status"`
-	Protected     []string  `json:"protected"` // properties this write must not let a client set (overrides the target default)
+	GRPC          *GRPCCall    `json:"grpc"`
+	Check         string       `json:"check"`
+	Destructive   bool         `json:"destructive"`
+	RefusedStatus []int        `json:"refused_status"`
+	Protected     []string     `json:"protected"` // properties this write must not let a client set (overrides the target default)
 }
 
 // Doors lists the ways in that this operation can be tested through.
@@ -175,6 +189,9 @@ func (o Operation) Doors() []string {
 	}
 	if o.GraphQL != nil {
 		d = append(d, "graphql")
+	}
+	if o.GRPC != nil {
+		d = append(d, "grpc")
 	}
 	// Pages go last: the values to look for on them come from the others.
 	if o.Web != nil {
@@ -205,6 +222,60 @@ type Permission struct {
 	Where  string   `json:"where"`
 	Except string   `json:"except"`
 	Hide   []string `json:"hide"`
+}
+
+// Auth is an identity's authentication scheme beyond static headers or the
+// simple login POST. It covers how real APIs and mobile backends carry identity.
+type Auth struct {
+	OAuth2 *OAuth2 `json:"oauth2"`
+	HMAC   *HMAC   `json:"hmac"`
+}
+
+// OAuth2 fetches a bearer token with the client-credentials or password grant,
+// the two flows an automated test can drive without a browser. The token is
+// refreshed on the identity's login.refresh_seconds cadence like any other.
+type OAuth2 struct {
+	TokenURL     string `json:"token_url"`
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret"`
+	Scope        string `json:"scope"`
+	Grant        string `json:"grant"` // client_credentials (default) or password
+	Username     string `json:"username"`
+	Password     string `json:"password"`
+	TokenField   string `json:"token_field"` // defaults to access_token
+}
+
+// HMAC signs every request this identity sends, the way signed APIs expect. The
+// signing string is a template over {method} {path} {body} {ts}; the signature
+// (hex) goes in Header, and the timestamp, if TimestampHeader is set, is sent
+// alongside so the server can recompute it.
+type HMAC struct {
+	Secret          string `json:"secret"`
+	Header          string `json:"header"` // defaults to X-Signature
+	Algo            string `json:"algo"`   // sha256 (default) or sha512
+	Template        string `json:"template"`
+	Prefix          string `json:"prefix"` // optional prefix on the header value
+	TimestampHeader string `json:"timestamp_header"`
+}
+
+// GRPCCall tests a gRPC service over the Connect / gRPC-Web JSON protocol (no
+// .proto needed): a unary POST to /<service>/<method> with a JSON message. This
+// is the testable surface most gRPC services expose through grpc-gateway,
+// Connect, or gRPC-Web; binary protobuf framing is not attempted.
+type GRPCCall struct {
+	Service string         `json:"service"`
+	Method  string         `json:"method"`
+	Message map[string]any `json:"message"`
+}
+
+// ReachCheck is a segmentation test: whether an identity (or the anonymous
+// visitor) can reach a URL it should not. It is the in-scope slice of "network"
+// testing, declared host by host, not a scanner.
+type ReachCheck struct {
+	Name   string `json:"name"`
+	From   string `json:"from"`   // identity name, or empty / anonymous
+	URL    string `json:"url"`    // absolute URL to attempt
+	Expect string `json:"expect"` // refuse (default) or allow
 }
 
 const Anonymous = "anonymous"
@@ -315,14 +386,17 @@ func (p *Policy) validate() error {
 		if _, dup := people[id.Name]; dup {
 			add("identity %q is defined twice", id.Name)
 		}
-		if len(id.Headers) == 0 && id.Login == nil {
-			add("identity %q needs headers or a login", id.Name)
+		if len(id.Headers) == 0 && id.Login == nil && id.Auth == nil && id.BrowserLogin == nil {
+			add("identity %q needs headers, a login, or an auth block", id.Name)
 		}
 		if id.Login != nil && (id.Login.Path == "" || id.Login.TokenField == "") {
 			add("identity %q: login needs path and token_field", id.Name)
 		}
 		people[id.Name] = id
 		roles[id.Role] = true
+		for _, g := range id.Groups {
+			roles[g] = true // a group an allow list may reference, same as a role
+		}
 	}
 	if len(people) == 0 {
 		add("identities: at least one test user is required")
@@ -424,7 +498,7 @@ func (p *Policy) validate() error {
 		}
 		for _, x := range r.Allow {
 			if !roles[x] {
-				add("%s: no identity has the role %q, so this rule could never be tested", where, x)
+				add("%s: no identity has the role or group %q, so this rule could never be tested", where, x)
 			}
 		}
 		for _, x := range r.To {
@@ -476,6 +550,59 @@ func (p *Policy) validate() error {
 			add("%s: expect must be refuse or allow", where)
 		}
 	}
+	for i := range p.Identities {
+		id := p.Identities[i]
+		if id.Auth == nil {
+			continue
+		}
+		if o := id.Auth.OAuth2; o != nil {
+			if o.TokenURL == "" {
+				add("identity %q: auth.oauth2 needs a token_url", id.Name)
+			}
+			if o.Grant != "" && o.Grant != "client_credentials" && o.Grant != "password" {
+				add("identity %q: auth.oauth2.grant must be client_credentials or password", id.Name)
+			}
+			if o.Grant == "password" && (o.Username == "" || o.Password == "") {
+				add("identity %q: the password grant needs username and password", id.Name)
+			}
+		}
+		if h := id.Auth.HMAC; h != nil {
+			if h.Secret == "" {
+				add("identity %q: auth.hmac needs a secret", id.Name)
+			}
+			if h.Algo != "" && h.Algo != "sha256" && h.Algo != "sha512" {
+				add("identity %q: auth.hmac.algo must be sha256 or sha512", id.Name)
+			}
+		}
+	}
+	if (p.Target.ClientCert == "") != (p.Target.ClientKey == "") {
+		add("target: client_cert and client_key must be given together")
+	}
+	for i, op := range p.Operations {
+		if op.GRPC != nil && (op.GRPC.Service == "" || op.GRPC.Method == "") {
+			add("operations[%d] %q: grpc needs service and method", i+1, op.Name)
+		}
+	}
+	for i := range p.Reachability {
+		rc := &p.Reachability[i]
+		where := fmt.Sprintf("reachability[%d]", i+1)
+		if rc.Name == "" {
+			add("%s: name is required", where)
+		}
+		if u, err := url.Parse(rc.URL); err != nil || u.Scheme == "" || u.Host == "" {
+			add("%s: url must be an absolute http(s) URL", where)
+		}
+		if _, ok := people[rc.From]; rc.From != "" && rc.From != Anonymous && !ok {
+			add("%s: from %q is not one of the identities", where, rc.From)
+		}
+		switch rc.Expect {
+		case "", "refuse":
+			rc.Expect = "refuse"
+		case "allow":
+		default:
+			add("%s: expect must be refuse or allow", where)
+		}
+	}
 	if len(bad) > 0 {
 		return fmt.Errorf("the policy needs fixing:\n  - %s", strings.Join(bad, "\n  - "))
 	}
@@ -507,7 +634,7 @@ func (p *Policy) Decide(id Identity, op string, r *Record) (bool, []string) {
 	allowed := false
 	var hide map[string]bool
 	for _, rule := range p.Permissions {
-		if !has(rule.Allow, id.Role) || !has(rule.To, op) {
+		if !allows(rule.Allow, id) || !has(rule.To, op) {
 			continue
 		}
 		if r != nil {
@@ -532,6 +659,21 @@ func (p *Policy) Decide(id Identity, op string, r *Record) (bool, []string) {
 	}
 	sort.Strings(out)
 	return allowed, out
+}
+
+// allows reports whether a permission's allow list covers this identity, by its
+// role or by any of its groups. This is what makes AD/LDAP-group authorization
+// test the same way as role-based authorization.
+func allows(allow []string, id Identity) bool {
+	if has(allow, id.Role) {
+		return true
+	}
+	for _, g := range id.Groups {
+		if has(allow, g) {
+			return true
+		}
+	}
+	return false
 }
 
 func has(l []string, x string) bool {
