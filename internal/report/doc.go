@@ -360,7 +360,17 @@ func words(t *engine.Test, rel string) (title, fix string) {
 	if t.Door == "agent" {
 		via = "the AI agent tools"
 	}
+	if t.Door == "grpc" {
+		via = "the gRPC service"
+	}
+	if t.Door == "network" {
+		via = "the network"
+	}
 	switch t.Breach {
+	case "reach":
+		title = fmt.Sprintf("%s: %s can reach %s", t.Operation, who, t.Record)
+		fix = "Block this path at the network or gateway, or require authorization the caller does not have. A service reachable by the wrong caller is reachable by an attacker who takes that caller's place."
+		return title, fix
 	case "field":
 		title = fmt.Sprintf("%s: hidden field %s is shown through %s", t.Operation, strings.Join(t.Fields, ", "), via)
 		fix = "Choose the fields to send according to the role, on the server. Hiding a field on the screen does not protect it, because the answer still carries it."

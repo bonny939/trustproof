@@ -402,6 +402,7 @@ func initPolicy(args []string) error {
 	laravel := f.String("laravel", "", "output of php artisan route:list --json")
 	openapi := f.String("openapi", "", "OpenAPI 3 file")
 	har := f.String("har", "", "a captured HAR file (browser DevTools: Network → Export HAR)")
+	mobile := f.Bool("mobile", false, "with --har: treat it as a mobile-app capture (mitmproxy/Charles/Burp) and drop third-party telemetry hosts")
 	openapiURL := f.String("openapi-url", "", "fetch a live OpenAPI/Swagger JSON URL and draft from it")
 	graphqlURL := f.String("graphql-url", "", "run GraphQL introspection against a live endpoint and draft from it")
 	out := f.String("out", "trustproof.yml", "policy file to create")
@@ -441,6 +442,8 @@ func initPolicy(args []string) error {
 		switch {
 		case *openapi != "":
 			read = importer.OpenAPI
+		case *har != "" && *mobile:
+			read = importer.HARMobile
 		case *har != "":
 			read = importer.HAR
 		}

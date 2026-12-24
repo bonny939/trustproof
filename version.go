@@ -3,7 +3,9 @@ package main
 import "runtime/debug"
 
 // version is the release string. It is set at build time with
-//   go build -ldflags "-X main.version=v1.0.0"
+//
+//	go build -ldflags "-X main.version=v1.0.0"
+//
 // and otherwise falls back to the module's VCS revision.
 var version = "dev"
 

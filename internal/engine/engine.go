@@ -190,6 +190,10 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 		o.Log("Running the rate-limit probe (API4)")
 		x.runRate(ctx, run)
 	}
+	if len(p.Reachability) > 0 {
+		o.Log("Checking service reachability and segmentation")
+		x.runReachability(ctx)
+	}
 	if !o.NoConfirm {
 		o.Log("Confirming findings reproduce")
 		x.confirm(ctx)
