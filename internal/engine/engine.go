@@ -72,6 +72,7 @@ type Options struct {
 	Bypass     bool
 	Rate       bool   // run the opt-in rate-limit probe (API4)
 	RatePath   string // path to probe; defaults to a sign-in path or /
+	NoConfirm  bool   // skip the reproduce-on-retry pass that downgrades flaky leaks
 	Log        func(string)
 	// Capture, when set, takes a screenshot proving a web finding. It returns
 	// the PNG and whether the record's marker was visible on the page.
@@ -184,6 +185,10 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 	if o.Rate {
 		o.Log("Running the rate-limit probe (API4)")
 		x.runRate(ctx, run)
+	}
+	if !o.NoConfirm {
+		o.Log("Confirming findings reproduce")
+		x.confirm(ctx)
 	}
 	run.Finished = time.Now().UTC()
 	run.Tests = x.tests

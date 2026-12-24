@@ -147,6 +147,7 @@ func run(ctx context.Context, args []string) (int, error) {
 	noBypass := f.Bool("no-bypass", false, "skip the bypass battery (method, extension, traversal, parameter tricks on refusals that held)")
 	rateCheck := f.Bool("rate-check", false, "also send a small bounded burst to one endpoint to check for rate limiting (API4); active probe, off by default")
 	ratePath := f.String("rate-path", "", "endpoint for --rate-check (defaults to a sign-in path or /)")
+	noConfirm := f.Bool("no-confirm", false, "skip re-running each leak to confirm it reproduces (the confirm pass cuts false positives)")
 	src := f.String("src", "", "also run whitebox source analysis over this app source directory")
 	routes := f.String("routes", "", "php artisan route:list --json output, to suppress endpoints guarded by middleware")
 	if err := f.Parse(args); err != nil {
@@ -164,7 +165,7 @@ func run(ctx context.Context, args []string) (int, error) {
 		return 0, nil
 	}
 	return execute(ctx, p, *out, *key, *base, *browse, *src, *routes, engine.Options{Writes: *writes, Production: *prod,
-		Posture: !*noPosture, Recon: !*noRecon, Bypass: !*noBypass, Rate: *rateCheck, RatePath: *ratePath})
+		Posture: !*noPosture, Recon: !*noRecon, Bypass: !*noBypass, Rate: *rateCheck, RatePath: *ratePath, NoConfirm: *noConfirm})
 }
 
 func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath string, browse bool, srcDir, routesPath string, o engine.Options) (int, error) {
