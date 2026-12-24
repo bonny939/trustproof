@@ -174,7 +174,7 @@ identities:
 
 ## Proof of concept for each finding
 
-Every run writes `reproduce.sh` into the report folder. It is a standalone script that replays each confirmed finding and reports, one by one, whether it still happens. It needs only `curl`, and `jq` when an identity signs in. It reads credentials from the same environment variables the policy uses, so no secret is written into it.
+Every run writes `reproduce.sh` into the report folder. It is a standalone script that replays each confirmed finding and reports, one by one, whether it still happens. It needs `curl`, plus `jq` when a user signs in and `openssl` when requests are signed. No secret is written into it: it reads the environment variables the policy uses, and for a credential typed straight into the policy it says which variable to set. Forged-token, mass-assignment and multi-step findings are listed for repeating by hand.
 
 ```
 bash trustproof-report/reproduce.sh
@@ -313,9 +313,10 @@ cookies, CSRF tokens on every state-changing form, failed-login throttling, and
 webhook signature verification. Server-side scans are gated on domain-ownership
 verification and refuse private or loopback hosts.
 
-This is a running MVP foundation. Before production it needs your Paystack
-merchant keys, a real database in place of the JSON store, TLS termination
-(set --secure-cookies behind HTTPS), and a review for your own deployment.
+The hosted app is ready for a small pilot, not for open sign-up. It still has no
+password reset or email verification, because both need an email provider, and it
+keeps its data in one JSON file. It also needs your Paystack keys, TLS in front
+of it (with --secure-cookies), and a review of your own deployment.
 
 ## Coverage mapped to OWASP API Security Top 10 (2023)
 

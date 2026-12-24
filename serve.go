@@ -42,6 +42,8 @@ func serve(args []string) error {
 		Addr:              *addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       2 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
 	}
 	fmt.Fprintf(os.Stderr, "TrustProof serving on %s (data in %s)\n", *addr, *dataDir)
 	if web.NewPaystack().Configured() {

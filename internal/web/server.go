@@ -23,16 +23,17 @@ type Server struct {
 	secure   bool   // set Secure on cookies (true behind HTTPS)
 	baseURL  string // public base URL, for payment callbacks
 	throttle *throttler
+	signups  *throttler
 }
 
 func NewServer(store *Store, baseURL string, secure bool) *Server {
 	s := &Server{store: store, pay: NewPaystack(), mux: http.NewServeMux(), secure: secure,
-		baseURL: strings.TrimRight(baseURL, "/"), throttle: newThrottler()}
+		baseURL: strings.TrimRight(baseURL, "/"), throttle: newThrottler(), signups: &throttler{hits: map[string][]time.Time{}, maxFails: 10, window: time.Hour}}
 	s.routes()
 	return s
 }
 
-func (s *Server) Handler() http.Handler { return s.logging(s.mux) }
+func (s *Server) Handler() http.Handler { return s.guard(s.mux) }
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
@@ -41,7 +42,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /signup", s.signup)
 	s.mux.HandleFunc("GET /login", s.page(loginPage, nil))
 	s.mux.HandleFunc("POST /login", s.login)
-	s.mux.HandleFunc("POST /logout", s.logout)
+	s.mux.HandleFunc("POST /logout", s.need(s.logout))
 	s.mux.HandleFunc("GET /targets/new", s.need(s.newTarget))
 	s.mux.HandleFunc("POST /targets", s.need(s.createTarget))
 	s.mux.HandleFunc("GET /targets/{id}", s.need(s.targetDetail))
@@ -56,10 +57,23 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /billing/webhook", s.webhook)
 }
 
-func (s *Server) logging(h http.Handler) http.Handler {
+// maxRequest covers the largest upload, an evidence bundle.
+const maxRequest = 40 << 20
+
+// guard sets the headers every page needs and limits the size of a request.
+func (s *Server) guard(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d := w.Header()
+		d.Set("X-Content-Type-Options", "nosniff")
+		d.Set("X-Frame-Options", "DENY")
+		d.Set("Referrer-Policy", "same-origin")
+		d.Set("Cache-Control", "no-store")
+		d.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		if s.secure {
+			d.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequest)
 		h.ServeHTTP(w, r)
-		_ = time.Now()
 	})
 }
 
@@ -150,6 +164,11 @@ func (s *Server) page(tmpl string, _ any) http.HandlerFunc {
 func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
 	pass := r.FormValue("password")
+	if ip := clientIP(r); s.signups.blocked(ip) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		s.render(w, r, signupPage, map[string]any{"Error": "Too many new accounts from your network. Try again in an hour."})
+		return
+	}
 	if !strings.Contains(email, "@") {
 		s.render(w, r, signupPage, map[string]any{"Error": "Enter a valid email."})
 		return
@@ -163,6 +182,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, signupPage, map[string]any{"Error": err.Error()})
 		return
 	}
+	s.signups.fail(clientIP(r))
 	s.store.Audit("signup", u.ID, email+" from "+clientIP(r))
 	s.setSession(w, u.ID)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -205,7 +225,7 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
-func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+func (s *Server) logout(w http.ResponseWriter, r *http.Request, _ *User) {
 	if c, err := r.Cookie(cookieName); err == nil {
 		s.store.DeleteSession(c.Value)
 	}

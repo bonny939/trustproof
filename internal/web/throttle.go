@@ -42,6 +42,13 @@ func (t *throttler) fail(key string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := time.Now()
+	if len(t.hits) > 10000 { // forget old addresses so this cannot grow without end
+		for k := range t.hits {
+			if len(t.recent(k, now)) == 0 {
+				delete(t.hits, k)
+			}
+		}
+	}
 	t.recent(key, now)
 	t.hits[key] = append(t.hits[key], now)
 }

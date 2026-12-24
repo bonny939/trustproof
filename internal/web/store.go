@@ -98,7 +98,7 @@ type Store struct {
 }
 
 func OpenStore(dir string) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	s := &Store{dir: dir, path: filepath.Join(dir, "store.json"),
@@ -279,6 +279,11 @@ func (s *Store) NewSession(uid string) (*Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess := &Session{ID: id() + id(), UserID: uid, CSRF: id() + id(), Expires: time.Now().UTC().Add(7 * 24 * time.Hour)}
+	for k, old := range s.d.Sessions {
+		if time.Now().After(old.Expires) {
+			delete(s.d.Sessions, k)
+		}
+	}
 	s.d.Sessions[sess.ID] = sess
 	return sess, s.flush()
 }

@@ -241,3 +241,42 @@ func TestClientIPTrustsOnlyTheLocalProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountHygiene(t *testing.T) {
+	s, u := billingServer(t, http.NotFound)
+	do := func(method, path, body string, c *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if c != nil {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		return w
+	}
+	s.store.d.Sessions["old"] = &Session{ID: "old", Expires: time.Now().Add(-time.Hour)}
+	sess, _ := s.store.NewSession(u.ID)
+	if s.store.d.Sessions["old"] != nil {
+		t.Error("an expired session was kept")
+	}
+	ck := &http.Cookie{Name: cookieName, Value: sess.ID}
+	do("POST", "/logout", "", ck)
+	if s.store.Session(sess.ID) == nil {
+		t.Error("another site could sign a user out")
+	}
+	do("POST", "/logout", "csrf="+sess.CSRF, ck)
+	if s.store.Session(sess.ID) != nil {
+		t.Error("signing out did not work")
+	}
+	last := 0
+	for i := 0; i < 11; i++ {
+		last = do("POST", "/signup", fmt.Sprintf("email=n%d%%40b.c&password=Long-enough-Pass-1!", i), nil).Code
+	}
+	if last != http.StatusTooManyRequests {
+		t.Errorf("sign-ups are not limited, got %d", last)
+	}
+	h := do("GET", "/login", "", nil).Header()
+	if h.Get("X-Frame-Options") != "DENY" || h.Get("Content-Security-Policy") == "" || h.Get("Strict-Transport-Security") == "" {
+		t.Errorf("security headers are missing: %v", h)
+	}
+}

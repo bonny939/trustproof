@@ -331,6 +331,9 @@ func (c *Client) expandAll(v any) (any, error) {
 	case map[string]any:
 		out := map[string]any{}
 		for k, x := range t {
+			if s, ok := x.(string); ok && credentialKey(k) {
+				c.secret(s) // a password written straight into the policy
+			}
 			y, err := c.expandAll(x)
 			if err != nil {
 				return nil, err
@@ -340,6 +343,16 @@ func (c *Client) expandAll(v any) (any, error) {
 		return out, nil
 	}
 	return v, nil
+}
+
+func credentialKey(k string) bool {
+	k = strings.ToLower(k)
+	for _, w := range []string{"pass", "secret", "token", "pin", "otp", "key"} {
+		if strings.Contains(k, w) {
+			return true
+		}
+	}
+	return false
 }
 
 func dig(v any, path string) any {

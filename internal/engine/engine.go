@@ -51,17 +51,20 @@ type Test struct {
 }
 
 type Evidence struct {
-	At       string `json:"at"`
-	Method   string `json:"method"`
-	URL      string `json:"url"`
-	Body     string `json:"request_body,omitempty"`
-	Status   int    `json:"status"`
-	SHA256   string `json:"response_sha256"`
-	Excerpt  string `json:"response_excerpt,omitempty"`
-	TookMS   int64  `json:"took_ms"`
-	ReadBack string `json:"read_back,omitempty"`
-	Shot     string `json:"screenshot,omitempty"`
-	OnScreen bool   `json:"marker_on_screen,omitempty"`
+	At     string `json:"at"`
+	Method string `json:"method"`
+	URL    string `json:"url"`
+	Body   string `json:"request_body,omitempty"`
+	// Extra holds the headers a bypass added. They are part of the proof and
+	// never credentials.
+	Extra    map[string]string `json:"request_headers,omitempty"`
+	Status   int               `json:"status"`
+	SHA256   string            `json:"response_sha256"`
+	Excerpt  string            `json:"response_excerpt,omitempty"`
+	TookMS   int64             `json:"took_ms"`
+	ReadBack string            `json:"read_back,omitempty"`
+	Shot     string            `json:"screenshot,omitempty"`
+	OnScreen bool              `json:"marker_on_screen,omitempty"`
 }
 
 type Options struct {

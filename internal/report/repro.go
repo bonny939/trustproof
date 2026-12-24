@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -44,12 +45,23 @@ func Script(p *policy.Policy, d *engine.Run, doc *Doc) []byte {
 	}
 	ln("BASE=\"${BASE%%/}\"")
 	ln(`command -v curl >/dev/null || { echo "This script needs curl."; exit 2; }`)
-	ln("reproduced=0")
-	ln("tmp=\"$(mktemp)\"; trap 'rm -f \"$tmp\"' EXIT")
+	ln("reproduced=0; skipped=0")
+	ln("tmp=\"$(mktemp)\"; trap 'rm -f \"$tmp\" \"$tmp.h\"' EXIT")
+	ln("")
+	ln("SIGN_SECRET=")
+	ln(`# sign METHOD URL DATA -> sets SIGNED, for users whose requests carry an HMAC`)
+	ln("sign() {")
+	ln(`  local path="/${2#*://*/}" ts text="$SIGN_TEMPLATE"; ts="$(date +%s)"`)
+	ln(`  text="${text//'{method}'/"$1"}"; text="${text//'{path}'/"$path"}"`)
+	ln(`  text="${text//'{ts}'/"$ts"}"; text="${text//'{body}'/"$3"}"`)
+	ln(`  SIGNED=("$SIGN_HEADER: $SIGN_PREFIX$(printf %s "$text" | openssl dgst "-$SIGN_ALGO" -hmac "$SIGN_SECRET" -r | cut -d' ' -f1)")`)
+	ln(`  [ -n "$SIGN_TS" ] && SIGNED+=("$SIGN_TS: $ts")`)
+	ln("}")
 	ln("")
 	ln(`# hit METHOD URL [DATA] [EXTRA_HEADER...] -> sets STATUS and fills $tmp`)
 	ln("hit() {")
 	ln(`  local method="$1" url="$2" data="${3:-}"; shift $(( $# < 3 ? $# : 3 ))`)
+	ln(`  if [ -n "$SIGN_SECRET" ]; then sign "$method" "$url" "$data"; set -- "$@" "${SIGNED[@]}"; fi`)
 	ln(`  local args=(-s -o "$tmp" -w '%{http_code}' -X "$method" "$url")`)
 	ln(`  [ -n "$data" ] && args+=(-H 'Content-Type: application/json' --data "$data")`)
 	ln(`  local h; for h in "$@"; do args+=(-H "$h"); done`)
@@ -64,81 +76,216 @@ func Script(p *policy.Policy, d *engine.Run, doc *Doc) []byte {
 	ln("}")
 	ln("")
 
-	// Log in each identity that needs it, once.
-	needLogin := map[string]policy.Identity{}
+	users := map[string]policy.Identity{}
 	for _, f := range doc.Findings {
-		for _, t := range f.Tests {
-			id := p.Who(byID[t].Identity)
-			if id.Login != nil {
-				needLogin[id.Name] = id
+		if t := byID[f.Tests[0]]; !manual(t) {
+			if id := p.Who(t.Identity); id.Name != policy.Anonymous {
+				users[id.Name] = id
 			}
 		}
 	}
-	if len(needLogin) > 0 {
-		ln(`command -v jq >/dev/null || { echo "This script needs jq to read login tokens. Install jq, or set the tokens by hand."; exit 2; }`)
-		var names []string
-		for n := range needLogin {
-			names = append(names, n)
+	var names []string
+	for n := range users {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+
+	// Say which credentials are missing before anything runs.
+	ln(`need() { [ -n "${!1:-}" ] || { echo "Set $1 first: $2"; exit 2; }; }`)
+	for _, n := range names {
+		var texts []string
+		texts = append(texts, authHeaders(users[n])...)
+		texts = append(texts, signIn(users[n])...)
+		seen := map[string]bool{}
+		for _, m := range shellVar.FindAllStringSubmatch(strings.Join(texts, "\n"), -1) {
+			if !seen[m[1]] {
+				seen[m[1]] = true
+				w("need %s %s", m[1], shDouble("a credential for "+n))
+			}
 		}
-		sort.Strings(names)
-		for _, n := range names {
-			id := needLogin[n]
-			w(`echo "Signing in as %s..."`, shQ(n))
-			w("%s=\"$(curl -s -H 'Content-Type: application/json' --data %s \"$BASE%s\" | jq -r %s)\"",
-				tokenVar(n), shSingle(loginBody(id.Login)), shExpand(id.Login.Path), shSingle("."+id.Login.TokenField))
-			w(`[ -n "$%s" ] && [ "$%s" != null ] || { echo "Could not sign in as %s. Check the password variable."; exit 2; }`, tokenVar(n), tokenVar(n), shQ(n))
+	}
+	ln("")
+	for _, n := range names {
+		if lines := signIn(users[n]); len(lines) > 0 {
+			w(`echo %s`, shDouble("Signing in as "+n+"..."))
+			for _, l := range lines {
+				ln(l)
+			}
 		}
-		ln("")
 	}
 
 	ln(`echo "Testing $BASE"; echo`)
 	for _, f := range doc.Findings {
 		t := byID[f.Tests[0]]
 		id := p.Who(t.Identity)
-		op := p.Op(t.Operation)
+		w("# %s  (%s)", f.ID, strings.ReplaceAll(f.Title, "\n", " "))
+		if manual(t) {
+			w("skipped=1; printf '  [%%s] repeat by hand: %%s\\n' %s %s", f.ID, shDouble(f.Title+". This finding takes several steps; see the report"))
+			ln("")
+			continue
+		}
+		// A segmentation check has an address instead of an operation.
+		var op policy.Operation
+		if o := p.Op(t.Operation); o != nil {
+			op = *o
+		}
 		rec := record(p, t.Record)
-		w("# %s  (%s)", f.ID, f.Title)
-		for _, line := range callLines(p, id, *op, rec, t.Door) {
+		w("SIGN_SECRET=%s", signSecret(id))
+		if id.Auth != nil && id.Auth.HMAC != nil {
+			h := id.Auth.HMAC
+			w("SIGN_HEADER=%s SIGN_ALGO=%s SIGN_PREFIX=%s SIGN_TS=%s", shSingle(or(h.Header, "X-Signature")),
+				shSingle(or(h.Algo, "sha256")), shSingle(h.Prefix), shSingle(h.TimestampHeader))
+			w("SIGN_TEMPLATE=%s", shSingle(or(h.Template, "{method}\n{path}\n{body}")))
+		}
+		for _, line := range callLines(p, id, op, rec, t) {
 			ln(line)
 		}
-		for _, line := range checkLines(p, id, f, t, *op, rec) {
+		for _, line := range checkLines(p, id, f, t, op, rec) {
 			ln(line)
 		}
 		ln("")
 	}
 	ln(`echo`)
 	ln(`if [ "$reproduced" -ne 0 ]; then echo "At least one finding still reproduces."; exit 1; fi`)
+	ln(`if [ "$skipped" -ne 0 ]; then echo "Nothing reproduced, but some findings must be repeated by hand."; exit 0; fi`)
 	ln(`echo "None of the findings reproduced."`)
 	return []byte(b.String())
 }
 
-func tokenVar(name string) string {
-	var out strings.Builder
-	out.WriteString("TP_TOKEN_")
-	for _, r := range name {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
-			out.WriteRune(r)
-		} else {
-			out.WriteByte('_')
-		}
+var shellVar = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+
+func or(v, def string) string {
+	if v == "" {
+		return def
 	}
-	return out.String()
+	return v
 }
 
-// authHeaders returns the -H values for an identity, with env vars kept as
-// ${NAME} so the shell fills them, and a logged-in token as its variable.
-func authHeaders(id policy.Identity) []string {
-	if id.Login != nil {
-		return []string{"Authorization: Bearer $" + tokenVar(id.Name)}
+// manual reports whether a finding needs more than one replayed request: a
+// forged token, a multi-step flow, or a write that is confirmed separately.
+func manual(t *engine.Test) bool {
+	for _, p := range []string{"jwt:", "workflow:", "mass-assignment"} {
+		if strings.HasPrefix(t.Technique, p) {
+			return true
+		}
 	}
-	var keys []string
+	return replayed(t) && (t.Evidence == nil || t.Evidence.Status == 0) || t.Technique != "" && t.Door == "agent"
+}
+
+// replayed reports whether the script repeats the recorded request, because the
+// operation alone does not describe what was sent.
+func replayed(t *engine.Test) bool {
+	return t.Technique != "" || t.Door == "graphql" || t.Door == "grpc" || t.Door == "network"
+}
+
+func varName(parts ...string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '_'
+	}, strings.ToUpper("TP_"+strings.Join(parts, "_")))
+}
+
+// keep returns a value that reads its credential from the environment. A value
+// that already names a variable stays; one written into the policy is replaced
+// by a variable, so that the script can be shared.
+func keep(value, name string) string {
+	if value == "" || shellVar.MatchString(value) {
+		return value
+	}
+	for _, scheme := range []string{"Bearer ", "Basic ", "Token "} {
+		if strings.HasPrefix(value, scheme) {
+			return scheme + "${" + name + "}"
+		}
+	}
+	return "${" + name + "}"
+}
+
+// plainHeader lists headers that never carry a credential.
+var plainHeader = map[string]bool{"accept": true, "accept-language": true, "content-type": true,
+	"user-agent": true, "x-requested-with": true, "x-tenant-id": true, "origin": true, "referer": true}
+
+// authHeaders returns the headers an identity sends, with credentials as
+// ${NAME} and anything obtained at sign-in as a shell variable.
+func authHeaders(id policy.Identity) []string {
+	var keys, out []string
 	for k := range id.Headers {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	var out []string
 	for _, k := range keys {
-		out = append(out, k+": "+shExpand(string(id.Headers[k])))
+		v := string(id.Headers[k])
+		if !plainHeader[strings.ToLower(k)] {
+			v = keep(v, varName(id.Name, k))
+		}
+		out = append(out, k+": "+v)
+	}
+	if id.Auth != nil && id.Auth.OAuth2 != nil || id.Login != nil && id.Login.TokenField != "" {
+		out = append(out, "Authorization: Bearer $"+varName("TOKEN", id.Name))
+	}
+	if id.Login != nil {
+		out = append(out, "Cookie: $"+varName("COOKIE", id.Name))
+		if id.Login.CSRFField != "" {
+			out = append(out, or(id.Login.CSRFHeader, "X-CSRF-Token")+": $"+varName("CSRF", id.Name))
+		}
+	}
+	return out
+}
+
+func signSecret(id policy.Identity) string {
+	if id.Auth == nil || id.Auth.HMAC == nil {
+		return ""
+	}
+	return shDouble(keep(id.Auth.HMAC.Secret, varName(id.Name, "HMAC_SECRET")))
+}
+
+// signIn returns the shell lines that sign an identity in, if it needs it.
+func signIn(id policy.Identity) []string {
+	var out []string
+	if id.Auth != nil && id.Auth.HMAC != nil {
+		out = append(out, `command -v openssl >/dev/null || { echo "This script needs openssl to sign requests."; exit 2; }`,
+			": "+signSecret(id))
+	}
+	if id.Login == nil && (id.Auth == nil || id.Auth.OAuth2 == nil) {
+		return out
+	}
+	out = append(out, `command -v jq >/dev/null || { echo "This script needs jq to sign in."; exit 2; }`)
+	token := func(v, from, field string) {
+		out = append(out, fmt.Sprintf(`%s="$(%s | jq -r %s)"`, v, from, shSingle("."+field+" // empty")),
+			fmt.Sprintf(`[ -n "$%s" ] || { echo %s; exit 2; }`, v, shDouble("Could not sign in as "+id.Name+". Check its credentials.")))
+	}
+	if id.Auth != nil && id.Auth.OAuth2 != nil {
+		o := id.Auth.OAuth2
+		cmd := "curl -s"
+		add := func(k, v string) {
+			if v != "" {
+				cmd += " --data-urlencode " + shDouble(k+"="+v)
+			}
+		}
+		add("grant_type", or(o.Grant, "client_credentials"))
+		add("client_id", o.ClientID)
+		add("client_secret", keep(o.ClientSecret, varName(id.Name, "CLIENT_SECRET")))
+		add("scope", o.Scope)
+		if o.Grant == "password" {
+			add("username", o.Username)
+			add("password", keep(o.Password, varName(id.Name, "PASSWORD")))
+		}
+		token(varName("TOKEN", id.Name), cmd+" "+shDouble(o.TokenURL), or(o.TokenField, "access_token"))
+	}
+	if l := id.Login; l != nil {
+		out = append(out, fmt.Sprintf(`curl -s -D "$tmp.h" -o "$tmp" -H 'Content-Type: application/json' --data "%s" "$BASE"%s`,
+			loginBody(id), shDouble(l.Path)))
+		cookie := varName("COOKIE", id.Name)
+		out = append(out, cookie+`="$(tr -d '\r' < "$tmp.h" | sed -n 's/^[Ss]et-[Cc]ookie: *\([^;]*\).*/\1/p' | paste -sd ';' -)"`)
+		if l.TokenField != "" {
+			token(varName("TOKEN", id.Name), `cat "$tmp"`, l.TokenField)
+		} else {
+			out = append(out, fmt.Sprintf(`[ -n "$%s" ] || { echo %s; exit 2; }`, cookie, shDouble("Could not sign in as "+id.Name+". Check its credentials.")))
+		}
+		if l.CSRFField != "" {
+			token(varName("CSRF", id.Name), `cat "$tmp"`, l.CSRFField)
+		}
 	}
 	return out
 }
@@ -151,8 +298,12 @@ func quotedHeaders(h []string) string {
 	return strings.Join(out, " ")
 }
 
-func callLines(p *policy.Policy, id policy.Identity, op policy.Operation, rec *policy.Record, door string) []string {
+func callLines(p *policy.Policy, id policy.Identity, op policy.Operation, rec *policy.Record, t *engine.Test) []string {
 	headers := authHeaders(id)
+	door := t.Door
+	if replayed(t) {
+		return []string{recorded(p, t, headers)}
+	}
 	if door == "agent" {
 		args := map[string]any{}
 		if op.MCP.Args != nil {
@@ -176,6 +327,33 @@ func callLines(p *policy.Policy, id policy.Identity, op policy.Operation, rec *p
 		headers = append([]string{"Accept: text/html,application/xhtml+xml"}, headers...)
 	}
 	return []string{fmt.Sprintf("hit %s %s %s %s", call.Method, httpURL(base, *call, rec), bodyArg(*call, rec), quotedHeaders(headers))}
+}
+
+// recorded repeats the request exactly as it was sent.
+func recorded(p *policy.Policy, t *engine.Test, headers []string) string {
+	e := t.Evidence
+	var extra []string
+	for k, v := range e.Extra {
+		extra = append(extra, k+": "+v)
+	}
+	sort.Strings(extra)
+	if t.Door == "grpc" {
+		extra = append(extra, "Connect-Protocol-Version: 1")
+	}
+	addr := shSingle(e.URL)
+	base := strings.TrimRight(p.Target.BaseURL, "/")
+	if rest, ok := strings.CutPrefix(e.URL, base); ok && (rest == "" || rest[0] == '/' || rest[0] == '?') {
+		addr = `"$BASE"` + shSingle(rest)
+	}
+	// A header the bypass sets replaces the user's own.
+	kept := headers[:0:0]
+	for _, h := range headers {
+		name, _, _ := strings.Cut(h, ":")
+		if _, ok := e.Extra[name]; !ok {
+			kept = append(kept, h)
+		}
+	}
+	return fmt.Sprintf("hit %s %s %s %s", e.Method, addr, shSingle(e.Body), quotedHeaders(append(kept, extra...)))
 }
 
 func httpURL(base string, call policy.HTTPCall, rec *policy.Record) string {
@@ -277,7 +455,8 @@ func record(p *policy.Policy, name string) *policy.Record {
 }
 
 // loginBody builds a jq command that makes the login JSON, filling env vars.
-func loginBody(l *policy.Login) string {
+func loginBody(id policy.Identity) string {
+	l := id.Login
 	var args, pairs []string
 	keys := make([]string, 0, len(l.Body))
 	for k := range l.Body {
@@ -288,7 +467,12 @@ func loginBody(l *policy.Login) string {
 		v := l.Body[k]
 		name := fmt.Sprintf("v%d", i)
 		if s, ok := v.(string); ok {
-			args = append(args, "--arg "+name+" "+shDouble(shExpand(s)))
+			switch strings.ToLower(k) {
+			case "email", "username", "user", "login", "grant_type":
+			default:
+				s = keep(s, varName(id.Name, k))
+			}
+			args = append(args, "--arg "+name+" "+shDouble(s))
 			pairs = append(pairs, jqKey(k)+":$"+name)
 		} else {
 			raw, _ := json.Marshal(v)

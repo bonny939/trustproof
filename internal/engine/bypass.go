@@ -81,6 +81,7 @@ func (x *runner) recordBypass(op *policy.Operation, id policy.Identity, rec *pol
 		Tenant: id.Tenant, Record: rec.Name, Relation: policy.Relation(id, rec), Expected: "refuse",
 		Technique: a.Technique}
 	t.Evidence = x.evidence(rep, rec.Canary)
+	t.Evidence.Extra = a.Headers
 	breach(t, "read", "the direct request was refused, but the "+a.Technique+" bypass returned the record's private marker ("+a.Explain+")", nil)
 	x.tests = append(x.tests, t)
 }
