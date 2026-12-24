@@ -30,13 +30,26 @@ jobs:
           trustproof run \
             --policy .trustproof/policy.yml \
             --out tp-report \
-            --sign <(echo "${{ secrets.TP_SIGNING_KEY }}")
+            --key <(echo "${{ secrets.TP_SIGNING_KEY }}") \
+            --baseline .trustproof/baseline.json \
+            --waivers  .trustproof/waivers.txt
+          # --baseline: fail only on findings the baseline did not have.
+          # --waivers:  a file of accepted finding IDs (TP-XXXXXXXX) to suppress;
+          #             they still show in the report, they just don't fail CI.
+          # Running under GitHub Actions, findings also appear as inline
+          # annotations on the run automatically.
 
       - name: Upload SARIF to code scanning
         if: always()
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: tp-report/results.sarif
+
+      - name: Publish JUnit results
+        if: always()
+        uses: mikepenz/action-junit-report@v4
+        with:
+          report_paths: tp-report/results.junit.xml
 
       - name: Keep the signed evidence
         if: always()

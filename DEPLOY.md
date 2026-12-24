@@ -67,7 +67,34 @@ Postgres before serious load.
 
 ## 3. CLI release (so `go install` works)
 
-This cannot be done from the assistant session (the GitHub release API is
-blocked there). Do it once in the GitHub UI: Releases, Draft a new release,
-create tag `v1.0.0` on `main`, attach the prebuilt binaries, publish. After the
-tag exists, `go install github.com/bonny939/trustproof@latest` works.
+Two ways:
+
+**Manual (one-off).** In the GitHub UI: Releases, Draft a new release, create
+tag `v1.0.0` on `main`, attach the prebuilt binaries, publish. After the tag
+exists, `go install github.com/bonny939/trustproof@latest` works.
+
+**Automated (recommended going forward).** Pushing a `v*` tag triggers
+`.github/workflows/release.yml`, which runs GoReleaser (`.goreleaser.yaml`) to
+build all platforms and produce, for each release:
+
+- a checksummed archive per OS/arch,
+- a CycloneDX SBOM per archive,
+- a keyless cosign signature over the checksums (verifiable against the
+  GitHub OIDC issuer),
+- SLSA build provenance (`multiple.intoto.jsonl`),
+- Homebrew and Scoop manifests.
+
+First-time setup:
+
+1. Create two repos under your account: `homebrew-tap` and `scoop-bucket`.
+2. Add a repository secret `GORELEASER_TOKEN` (a fine-grained PAT with
+   contents:write on those two repos) so GoReleaser can push the manifests.
+   Without it, the release still publishes binaries, SBOM, signatures and
+   provenance to this repo; only the tap/bucket updates are skipped.
+3. Validate the config locally once: `goreleaser check`, then a dry run with
+   `goreleaser release --snapshot --clean`.
+4. Tag and push: `git tag v1.1.0 && git push origin v1.1.0`.
+
+Users can then `brew install bonny939/tap/trustproof`, `scoop install
+trustproof`, or `go install github.com/bonny939/trustproof@latest`, and verify a
+download with the `cosign verify-blob` line printed in the release notes.
