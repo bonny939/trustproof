@@ -18,6 +18,11 @@ import (
 // allowed user could reach the record, so a leak here is the control failing,
 // not a wrong address.
 func (x *runner) runBypass(ctx context.Context) {
+	// On a read-only production run, the bypass battery must stay read-only too:
+	// method-flipping to PUT/PATCH/POST/DELETE or a type-juggle POST could change
+	// or delete live data through a misrouted handler. There we keep only the
+	// transforms that leave the request safe (idempotent, non-writing).
+	prodSafe := x.o.Production && !x.o.Writes
 	// Snapshot: we append new tests as we go, so iterate the originals only.
 	originals := append([]*Test{}, x.tests...)
 	seen := map[string]bool{}
@@ -48,6 +53,9 @@ func (x *runner) runBypass(ctx context.Context) {
 			}
 		}
 		for _, a := range attempts {
+			if prodSafe && !safeMethod(a.Method) {
+				continue // never send a mutating verb to read-only production
+			}
 			dedup := t.Operation + "|" + t.Record + "|" + t.Identity + "|" + a.Technique
 			if seen[dedup] {
 				continue
@@ -115,6 +123,16 @@ func (x *runner) tenantID(tenant string) string {
 		}
 	}
 	return ""
+}
+
+// safeMethod reports whether a method only reads, so it is safe to send to a
+// production target that is being tested read-only.
+func safeMethod(m string) bool {
+	switch strings.ToUpper(m) {
+	case "GET", "HEAD", "OPTIONS":
+		return true
+	}
+	return false
 }
 
 func mergeHeaders(a, b map[string]string) map[string]string {

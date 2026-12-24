@@ -151,17 +151,17 @@ type GraphQLCall struct {
 }
 
 type Operation struct {
-	Name          string    `json:"name"`
-	On            string    `json:"acts_on"`
-	Kind          string    `json:"kind"`
-	HTTP          *HTTPCall `json:"http"`
-	Web           *HTTPCall `json:"web"`
-	MCP           *MCPCall  `json:"mcp"`
+	Name          string       `json:"name"`
+	On            string       `json:"acts_on"`
+	Kind          string       `json:"kind"`
+	HTTP          *HTTPCall    `json:"http"`
+	Web           *HTTPCall    `json:"web"`
+	MCP           *MCPCall     `json:"mcp"`
 	GraphQL       *GraphQLCall `json:"graphql"`
-	Check         string    `json:"check"`
-	Destructive   bool      `json:"destructive"`
-	RefusedStatus []int     `json:"refused_status"`
-	Protected     []string  `json:"protected"` // properties this write must not let a client set (overrides the target default)
+	Check         string       `json:"check"`
+	Destructive   bool         `json:"destructive"`
+	RefusedStatus []int        `json:"refused_status"`
+	Protected     []string     `json:"protected"` // properties this write must not let a client set (overrides the target default)
 }
 
 // Doors lists the ways in that this operation can be tested through.

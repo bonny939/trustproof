@@ -75,16 +75,16 @@ func (x *runner) runRate(ctx context.Context, run *Run) {
 	if limited == 0 {
 		run.Posture = append(run.Posture, posture.Finding{
 			ID: "RATE-01", Severity: "low", Area: "resource consumption",
-			Title: "No rate limiting observed",
+			Title:  "No rate limiting observed",
 			Detail: fmt.Sprintf("%d rapid requests to %s were all accepted with no 429 and no Retry-After. An attacker can brute-force or exhaust this endpoint without being slowed.", rateBurst, path),
-			Fix: "Add per-identity and per-IP rate limiting (and a Retry-After header) to authentication and other sensitive endpoints.",
-			URL: url,
+			Fix:    "Add per-identity and per-IP rate limiting (and a Retry-After header) to authentication and other sensitive endpoints.",
+			URL:    url,
 		})
 		return
 	}
 	run.Posture = append(run.Posture, posture.Finding{
 		ID: "RATE-01", Severity: "info", Area: "resource consumption",
-		Title: "Rate limiting is enforced",
+		Title:  "Rate limiting is enforced",
 		Detail: fmt.Sprintf("%d of %d rapid requests to %s were throttled (429 / Retry-After).", limited, rateBurst, path),
 		URL:    url,
 	})

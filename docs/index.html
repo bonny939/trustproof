@@ -396,7 +396,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
   var body=document.getElementById('termbody');
   if(body){
     var seq=[
-      {t:'prompt',x:'$ '},{t:'cmd',x:'trustproof run --policy policy.yml --bypass --sign key.key',nl:1},
+      {t:'prompt',x:'$ '},{t:'cmd',x:'trustproof run --policy policy.yml --bypass --key key.key',nl:1},
       {t:'dim',x:'  loading policy: 4 identities, 2 tenants, 42 operations',nl:1,d:260},
       {t:'dim',x:'  testing every operation as every identity ...',nl:1,d:320},
       {t:'ok', x:'  \u2713 tenant isolation held  token bound to tenant (CWE-639)',nl:1,d:300},
