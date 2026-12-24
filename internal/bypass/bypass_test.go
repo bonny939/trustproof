@@ -11,7 +11,7 @@ func TestVariantsCoverKnownVectors(t *testing.T) {
 	op := policy.Operation{Name: "view", Kind: "read", HTTP: &policy.HTTPCall{Method: "GET", Path: "/api/invoices/{id}"}}
 	rec := &policy.Record{Name: "inv", Canary: "X", Fields: map[string]policy.Str{"id": "2001"}}
 	got := Variants(op, rec, "1001")
-	want := []string{"method-flip:PUT", "method-flip:DELETE", "extension:.json", "trailing-slash", "param-pollution", "path-traversal", "url-override:X-Original-URL"}
+	want := []string{"method-flip:PUT", "method-flip:DELETE", "extension:.json", "trailing-slash", "param-pollution", "param-array-wrap", "wildcard-id:*", "type-juggle", "path-traversal", "url-override:X-Original-URL"}
 	have := map[string]bool{}
 	for _, a := range got {
 		have[a.Technique] = true

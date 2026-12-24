@@ -72,6 +72,31 @@ func Variants(op policy.Operation, r *policy.Record, ownID string) []Attempt {
 			sep = "&"
 		}
 		out = append(out, Attempt{"param-pollution", "a duplicate id parameter may be read instead of the path", base, victim + sep + "id=" + id, nil, nil})
+		// 4a. Array-wrapped id: many frameworks coerce id[]=N to N while a
+		//     string guard on the scalar id is skipped (PHP, Rails, Express).
+		out = append(out, Attempt{"param-array-wrap", "an array-wrapped id may skip a scalar ownership guard", base, victim + sep + "id[]=" + id, nil, nil})
+	}
+
+	// 5. Wildcard and boundary ids in the path: a handler that treats the id as
+	//    a filter rather than a lookup may return every record, the victim's
+	//    included. Detection is the victim's canary coming back, so a wildcard
+	//    that leaks it is a real finding, not noise.
+	if id := recordID(r); id != "" {
+		for _, w := range []string{"*", "%25", "0", "null"} {
+			wild := strings.Replace(victim, id, w, 1)
+			if wild != victim {
+				out = append(out, Attempt{"wildcard-id:" + w, "the id may be treated as a filter, returning records the caller does not own", base, wild, nil, nil})
+			}
+		}
+	}
+
+	// 6. JSON type juggling on the id, sent in the body of a POST search: a
+	//    numeric id compared loosely (==, not ===) can be matched by a string,
+	//    a one-element array, or an object with an operator the ORM trusts.
+	if id := recordID(r); id != "" && isNumeric(id) {
+		for _, j := range []any{id, []any{id}, map[string]any{"$ne": nil}} {
+			out = append(out, Attempt{"type-juggle", "a loosely-compared id may match a differently-typed value (NoSQL/ORM injection)", "POST", victim, map[string]any{"id": j}, nil})
+		}
 	}
 
 	// 5. Transforms that need a path the attacker may reach (their own record).
@@ -86,6 +111,18 @@ func Variants(op policy.Operation, r *policy.Record, ownID string) []Attempt {
 		}
 	}
 	return out
+}
+
+func isNumeric(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func recordID(r *policy.Record) string {

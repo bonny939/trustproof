@@ -100,6 +100,8 @@ type runner struct {
 	truth   map[string]map[string]bool
 	dirty   bool
 	tainted map[string]bool
+	// foreignSeen dedups cross-tenant-reference findings per identity/op/record.
+	foreignSeen map[string]bool
 }
 
 func urlEscape(s string) string { return url.PathEscape(s) }
@@ -125,7 +127,8 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 		}
 	}
 	x := &runner{p: p, c: door.New(p), o: o, control: map[string]*door.Reply{},
-		common: map[string]map[string]bool{}, tainted: map[string]bool{}, truth: map[string]map[string]bool{}}
+		common: map[string]map[string]bool{}, tainted: map[string]bool{}, truth: map[string]map[string]bool{},
+		foreignSeen: map[string]bool{}}
 	run := &Run{Started: time.Now().UTC()}
 	if err := x.c.SignIn(ctx); err != nil {
 		return nil, err
@@ -375,6 +378,7 @@ func (x *runner) reads(ctx context.Context, op policy.Operation) error {
 				skip[k] = true
 			}
 			x.judgeRead(t, s.r, s.rep, s.hide, x.control[key(d, op.Name, s.r)], skip)
+			x.foreignLeaks(d, op, s.id, s.rep, s.r)
 		}
 	}
 	return nil
