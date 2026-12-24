@@ -20,7 +20,7 @@ or analytics cookies. It loads fonts from jsDelivr, which receives your IP
 address.
 
 ## Who else handles the data
-Paystack (payments), [hosting provider and country], GitHub (website hosting).
+Paystack (payments), [email provider and country], [hosting provider and country], GitHub (website hosting).
 
 ## How long we keep it
 Accounts and reports: until you ask us to delete them, [then within 30 days].

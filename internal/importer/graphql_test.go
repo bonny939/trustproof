@@ -45,6 +45,7 @@ func TestGraphQLIntrospectionDraftsPolicy(t *testing.T) {
 	}
 	// The draft must be a structurally valid policy once the TODOs are filled.
 	filled := strings.NewReplacer(
+		"https://staging.example.com ", "https://shop.test ",
 		"TODO name of the application", "Example",
 		"TODO who gave permission for this test", "owner",
 		"fields: { id: TODO }", `fields: { id: "1" }`,

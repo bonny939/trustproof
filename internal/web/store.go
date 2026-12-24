@@ -2,7 +2,8 @@
 // domain-ownership gate, the dashboard that renders signed evidence, server-run
 // scans, and Paystack billing. It keeps the zero-dependency, single-binary
 // shape of the CLI: data lives in JSON files guarded by a mutex, which is fine
-// for a pilot and is swapped for Postgres before real scale.
+// for one server: with 2,000 users and 40,000 reports a save takes about 0.2
+// seconds. Running more than one server needs a shared database.
 package web
 
 import (
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +45,8 @@ type User struct {
 	// code when the plan renews by itself.
 	PaidUntil    time.Time `json:"paid_until"`
 	Subscription string    `json:"subscription,omitempty"`
+	// EmailVerified is set once the user opens a link we sent them.
+	EmailVerified bool `json:"email_verified"`
 }
 
 type Target struct {
@@ -62,7 +66,8 @@ type Report struct {
 	UserID    string    `json:"user_id"`
 	TargetID  string    `json:"target_id"`
 	Source    string    `json:"source"` // "uploaded" or "server-run"
-	Result    string    `json:"result"`
+	Result    string    `json:"result"` // also "running" and "error"
+	Problem   string    `json:"problem,omitempty"`
 	Findings  int       `json:"findings"`
 	Signed    bool      `json:"signed"`
 	Signer    string    `json:"signer,omitempty"`
@@ -86,6 +91,8 @@ type data struct {
 	ScanMonth map[string]int      `json:"scan_month"` // key: userID|YYYY-MM
 	// Processed records the payment references already counted.
 	Processed map[string]bool `json:"processed_events"`
+	// Tokens holds one-time email links by hash.
+	Tokens map[string]*Token `json:"tokens"`
 }
 
 type Store struct {
@@ -103,11 +110,11 @@ func OpenStore(dir string) (*Store, error) {
 	}
 	s := &Store{dir: dir, path: filepath.Join(dir, "store.json"),
 		d: &data{Users: map[string]*User{}, Targets: map[string]*Target{}, Reports: map[string]*Report{},
-			Sessions: map[string]*Session{}, ScanMonth: map[string]int{}, Processed: map[string]bool{}}}
+			Sessions: map[string]*Session{}, ScanMonth: map[string]int{}, Processed: map[string]bool{}, Tokens: map[string]*Token{}}}
 	b, err := os.ReadFile(s.path)
 	if err == nil {
 		if err := json.Unmarshal(b, s.d); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s is damaged (%w). Copy the newest file from %s over it and start again", s.path, err, filepath.Join(dir, "backups"))
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -115,18 +122,26 @@ func OpenStore(dir string) (*Store, error) {
 	if s.d.Processed == nil {
 		s.d.Processed = map[string]bool{}
 	}
+	if s.d.Tokens == nil {
+		s.d.Tokens = map[string]*Token{}
+	}
+	for _, r := range s.d.Reports {
+		if r.Result == "running" { // the server stopped in the middle of it
+			r.Result, r.Problem = "error", "The server restarted during this scan. Run it again."
+		}
+	}
 	return s, nil
 }
 
 // flush writes the store atomically (temp file then rename) and keeps a daily
 // backup, so a corrupted or lost store.json is recoverable.
 func (s *Store) flush() error {
-	b, err := json.MarshalIndent(s.d, "", "  ")
+	b, err := json.Marshal(s.d)
 	if err != nil {
 		return err
 	}
 	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	if err := writeSynced(tmp, b); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp, s.path); err != nil {
@@ -134,6 +149,23 @@ func (s *Store) flush() error {
 	}
 	s.backup(b)
 	return nil
+}
+
+// writeSynced returns only when the bytes are on the disk, so a power cut cannot
+// leave an empty file behind the rename.
+func writeSynced(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	return err
 }
 
 // backup keeps one snapshot per day under backups/, pruned to the last 14. It
@@ -350,6 +382,7 @@ func (s *Store) TargetsOf(uid string) []*Target {
 			out = append(out, &cp)
 		}
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
 	return out
 }
 
@@ -396,21 +429,23 @@ func (s *Store) ReportsOf(uid, tid string) []*Report {
 			out = append(out, &cp)
 		}
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out
 }
 
-// BumpScan increments and checks this user's monthly server-run scan count.
-func (s *Store) BumpScan(uid string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func scanKey(uid string, at time.Time) string { return uid + "|" + at.UTC().Format("2006-01") }
+
+// bumpScan checks and counts a scan against the monthly limit of the plan. The
+// caller holds the lock and saves.
+func (s *Store) bumpScan(uid string) error {
 	plan := PlanFree
 	if u, ok := s.d.Users[uid]; ok {
 		plan = u.planAt(time.Now())
 	}
-	key := uid + "|" + time.Now().UTC().Format("2006-01")
-	if s.d.ScanMonth[key] >= planLimits[plan].ScansPerMonth {
+	k := scanKey(uid, time.Now())
+	if s.d.ScanMonth[k] >= planLimits[plan].ScansPerMonth {
 		return errors.New("your plan's monthly scan limit is reached; upgrade for more")
 	}
-	s.d.ScanMonth[key]++
-	return s.flush()
+	s.d.ScanMonth[k]++
+	return nil
 }

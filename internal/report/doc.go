@@ -42,6 +42,7 @@ type Doc struct {
 	PostureCounts  map[string]int     `json:"posture_counts,omitempty"`
 	Whitebox       []whitebox.Finding `json:"whitebox,omitempty"`
 	WhiteboxCounts map[string]int     `json:"whitebox_counts,omitempty"`
+	Hints          []string           `json:"hints,omitempty"`
 	Skipped        []string           `json:"not_run,omitempty"`
 	Waived         map[string]bool    `json:"waived,omitempty"`
 	WaiveReasons   map[string]string  `json:"waive_reasons,omitempty"`
@@ -154,6 +155,7 @@ func Build(p *policy.Policy, run *engine.Run, base *Doc) *Doc {
 		Started: run.Started.Format(time.RFC3339), Finished: run.Finished.Format(time.RFC3339),
 		Requests: run.Requests, Tests: run.Tests, Skipped: run.Skipped, Counts: map[string]int{}, Findings: []*Finding{}}
 	d.Posture = run.Posture
+	d.Hints = run.Hints
 	d.PostureCounts = map[string]int{}
 	for _, f := range run.Posture {
 		d.PostureCounts[f.Severity]++

@@ -134,6 +134,8 @@ ul{padding-left:20px;margin:0 0 12px}li{margin-bottom:6px;text-align:justify}
 
 {{if or .Open .Skipped}}<h2>Not settled</h2>
 <p>These are not counted as passes. Each needs a person to look, or a change to the test setup.</p>
+{{if .Hints}}<p><strong>Start here.</strong> These mistakes in the setup explain most of the list:</p>
+<ul>{{range .Hints}}<li>{{.}}.</li>{{end}}</ul>{{end}}
 <div class="scroll"><table>
 <thead><tr><th scope="col">Test</th><th scope="col">Operation</th><th scope="col">User</th><th scope="col">Record</th><th scope="col">Why</th></tr></thead>
 <tbody>{{range .Open}}<tr><td>{{.ID}}</td><td>{{.Operation}}, {{door .Door}}</td><td>{{.Identity}}</td><td>{{.Record}}</td><td>{{upper .Reason}}.</td></tr>{{end}}

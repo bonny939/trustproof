@@ -7,13 +7,12 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/bonny939/trustproof/internal/engine"
 	"github.com/bonny939/trustproof/internal/policy"
-	"github.com/bonny939/trustproof/internal/report"
 )
 
 type Server struct {
@@ -24,13 +23,31 @@ type Server struct {
 	baseURL  string // public base URL, for payment callbacks
 	throttle *throttler
 	signups  *throttler
+	mails    *throttler
+	mail     *Mailer // nil when email is not set up
+	slots    chan struct{}
+	jobs     sync.WaitGroup // background scans and emails
 }
 
 func NewServer(store *Store, baseURL string, secure bool) *Server {
 	s := &Server{store: store, pay: NewPaystack(), mux: http.NewServeMux(), secure: secure,
-		baseURL: strings.TrimRight(baseURL, "/"), throttle: newThrottler(), signups: &throttler{hits: map[string][]time.Time{}, maxFails: 10, window: time.Hour}}
+		baseURL: strings.TrimRight(baseURL, "/"), throttle: newThrottler(), signups: &throttler{hits: map[string][]time.Time{}, maxFails: 10, window: time.Hour},
+		mails: &throttler{hits: map[string][]time.Time{}, maxFails: 5, window: time.Hour}, slots: make(chan struct{}, maxScans)}
 	s.routes()
 	return s
+}
+
+// UseMail turns on email verification and password reset.
+func (s *Server) UseMail(m *Mailer) { s.mail = m }
+
+// Drain waits for running scans and emails, up to a limit.
+func (s *Server) Drain(limit time.Duration) {
+	done := make(chan struct{})
+	go func() { s.jobs.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(limit):
+	}
 }
 
 func (s *Server) Handler() http.Handler { return s.guard(s.mux) }
@@ -43,15 +60,22 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /login", s.page(loginPage, nil))
 	s.mux.HandleFunc("POST /login", s.login)
 	s.mux.HandleFunc("POST /logout", s.need(s.logout))
-	s.mux.HandleFunc("GET /targets/new", s.need(s.newTarget))
-	s.mux.HandleFunc("POST /targets", s.need(s.createTarget))
+	s.mux.HandleFunc("GET /confirm", s.confirmPage)
+	s.mux.HandleFunc("POST /confirm", s.confirm)
+	s.mux.HandleFunc("POST /confirm/resend", s.need(s.resend))
+	s.mux.HandleFunc("GET /forgot", s.forgotPage)
+	s.mux.HandleFunc("POST /forgot", s.forgot)
+	s.mux.HandleFunc("GET /reset", s.resetPage)
+	s.mux.HandleFunc("POST /reset", s.reset)
+	s.mux.HandleFunc("GET /targets/new", s.need(s.confirmed(s.newTarget)))
+	s.mux.HandleFunc("POST /targets", s.need(s.confirmed(s.createTarget)))
 	s.mux.HandleFunc("GET /targets/{id}", s.need(s.targetDetail))
 	s.mux.HandleFunc("POST /targets/{id}/verify", s.need(s.verifyTarget))
-	s.mux.HandleFunc("POST /targets/{id}/scan", s.need(s.scanTarget))
+	s.mux.HandleFunc("POST /targets/{id}/scan", s.need(s.confirmed(s.scanTarget)))
 	s.mux.HandleFunc("POST /targets/{id}/upload", s.need(s.uploadEvidence))
 	s.mux.HandleFunc("GET /reports/{id}", s.need(s.viewReport))
 	s.mux.HandleFunc("GET /billing", s.need(s.billing))
-	s.mux.HandleFunc("GET /billing/checkout", s.need(s.checkout))
+	s.mux.HandleFunc("GET /billing/checkout", s.need(s.confirmed(s.checkout)))
 	s.mux.HandleFunc("GET /billing/callback", s.need(s.billingCallback))
 	s.mux.HandleFunc("GET /billing/manage", s.need(s.manageBilling))
 	s.mux.HandleFunc("POST /billing/webhook", s.webhook)
@@ -154,7 +178,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, landingPage, map[string]any{})
 		return
 	}
-	s.render(w, r, dashboardPage, map[string]any{"User": u, "Targets": s.store.TargetsOf(u.ID), "CSRF": sess.CSRF})
+	s.render(w, r, dashboardPage, map[string]any{"User": u, "Targets": s.store.TargetsOf(u.ID), "CSRF": sess.CSRF, "Unconfirmed": !s.ready(u)})
 }
 
 func (s *Server) page(tmpl string, _ any) http.HandlerFunc {
@@ -162,14 +186,14 @@ func (s *Server) page(tmpl string, _ any) http.HandlerFunc {
 }
 
 func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
+	email := cleanEmail(r.FormValue("email"))
 	pass := r.FormValue("password")
 	if ip := clientIP(r); s.signups.blocked(ip) {
 		w.WriteHeader(http.StatusTooManyRequests)
 		s.render(w, r, signupPage, map[string]any{"Error": "Too many new accounts from your network. Try again in an hour."})
 		return
 	}
-	if !strings.Contains(email, "@") {
+	if email == "" {
 		s.render(w, r, signupPage, map[string]any{"Error": "Enter a valid email."})
 		return
 	}
@@ -184,12 +208,20 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	}
 	s.signups.fail(clientIP(r))
 	s.store.Audit("signup", u.ID, email+" from "+clientIP(r))
+	if s.mail != nil {
+		s.mails.fail(u.Email)
+		if err := s.sendVerification(u); err != nil {
+			s.store.Audit("mail.fail", u.ID, err.Error())
+		}
+	}
 	s.setSession(w, u.ID)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+var unknownHash = HashPassword(id())
+
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
+	email := cleanEmail(r.FormValue("email"))
 	key := clientIP(r) + "|" + email
 	if s.throttle.blocked(key) {
 		w.WriteHeader(http.StatusTooManyRequests)
@@ -197,7 +229,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := s.store.UserByEmail(email)
-	if u == nil || !CheckPassword(r.FormValue("password"), u.PassHash) {
+	stored := unknownHash // do the same work for an unknown address
+	if u != nil {
+		stored = u.PassHash
+	}
+	if ok := CheckPassword(r.FormValue("password"), stored); u == nil || !ok {
 		s.throttle.fail(key)
 		s.store.Audit("login.fail", "", email+" from "+clientIP(r))
 		s.render(w, r, loginPage, map[string]any{"Error": "Email or password is wrong."})
@@ -240,7 +276,7 @@ func (s *Server) newTarget(w http.ResponseWriter, r *http.Request, u *User) {
 func (s *Server) createTarget(w http.ResponseWriter, r *http.Request, u *User) {
 	name := strings.TrimSpace(r.FormValue("name"))
 	base := strings.TrimSpace(r.FormValue("base_url"))
-	host, err := hostOf(base, os.Getenv("TRUSTPROOF_ALLOW_PRIVATE") == "1")
+	host, err := hostOf(base, allowPrivate())
 	if err != nil {
 		s.render(w, r, newTargetPage, map[string]any{"User": u, "Error": err.Error()})
 		return
@@ -271,8 +307,7 @@ func (s *Server) targetDetail(w http.ResponseWriter, r *http.Request, u *User) {
 		http.NotFound(w, r)
 		return
 	}
-	s.render(w, r, targetPage, map[string]any{"User": u, "T": t, "Reports": s.store.ReportsOf(u.ID, t.ID),
-		"WellKnown": WellKnownPath, "Paystack": s.pay.Configured()})
+	s.showTarget(w, r, u, t, nil)
 }
 
 func (s *Server) verifyTarget(w http.ResponseWriter, r *http.Request, u *User) {
@@ -294,61 +329,125 @@ func (s *Server) verifyTarget(w http.ResponseWriter, r *http.Request, u *User) {
 	if err != nil {
 		msg = err.Error()
 	}
-	s.render(w, r, targetPage, map[string]any{"User": u, "T": t, "Reports": s.store.ReportsOf(u.ID, t.ID),
-		"WellKnown": WellKnownPath, "Paystack": s.pay.Configured(), "VerifyError": msg})
+	s.showTarget(w, r, u, t, map[string]any{"VerifyError": msg})
 }
 
-// scanTarget runs a server-side scan (model 2) against a verified target.
+// showTarget draws a target's page, with anything the caller adds.
+func (s *Server) showTarget(w http.ResponseWriter, r *http.Request, u *User, t *Target, more map[string]any) {
+	reports := s.store.ReportsOf(u.ID, t.ID)
+	running := false
+	for _, x := range reports {
+		running = running || x.Result == "running"
+	}
+	data := map[string]any{"User": u, "T": t, "Reports": reports, "Running": running, "WellKnown": WellKnownPath,
+		"Paystack": s.pay.Configured(), "Policy": starterPolicy(t)}
+	for k, v := range more {
+		data[k] = v
+	}
+	s.render(w, r, targetPage, data)
+}
+
+// starterPolicy is a small complete example, so that a new user edits a policy
+// that works and does not have to write one from nothing.
+func starterPolicy(t *Target) string {
+	return `version: 1
+app: ` + strconv.Quote(t.Name) + `
+environment: staging
+authorized_by: ` + strconv.Quote("TODO who gave permission for this test") + `
+
+target:
+  base_url: ` + t.BaseURL + `
+
+# Two test users in two different customer accounts, with short-lived tokens.
+identities:
+  - name: user-a
+    tenant: customer-a
+    role: member
+    headers: { Authorization: "Bearer PASTE-TOKEN-A" }
+  - name: user-b
+    tenant: customer-b
+    role: member
+    headers: { Authorization: "Bearer PASTE-TOKEN-B" }
+
+# One record per customer. Save the canary text inside each record first.
+records:
+  - name: order of customer a
+    type: order
+    tenant: customer-a
+    owner: user-a
+    canary: CANARY-ORDER-A-7Q4Z
+    fields: { id: TODO }
+  - name: order of customer b
+    type: order
+    tenant: customer-b
+    owner: user-b
+    canary: CANARY-ORDER-B-7Q4Z
+    fields: { id: TODO }
+
+operations:
+  - name: view order
+    acts_on: order
+    kind: read
+    http: { method: GET, path: "/api/orders/{id}" }
+
+# Everything not allowed here must be refused.
+permissions:
+  - allow: [member]
+    to: [view order]
+    where: same-tenant
+`
+}
+
+// scanTarget starts a server-side scan (model 2) of a verified target. The
+// hosted service runs read-only: write tests stay in the CLI.
 func (s *Server) scanTarget(w http.ResponseWriter, r *http.Request, u *User) {
 	t := s.owned(r, u)
 	if t == nil {
 		http.NotFound(w, r)
 		return
 	}
+	text := r.FormValue("policy")
 	fail := func(msg string) {
-		s.render(w, r, targetPage, map[string]any{"User": u, "T": t, "Reports": s.store.ReportsOf(u.ID, t.ID),
-			"WellKnown": WellKnownPath, "Paystack": s.pay.Configured(), "ScanError": msg})
+		// Hand the text back, so a typing mistake does not cost the whole policy.
+		s.showTarget(w, r, u, t, map[string]any{"ScanError": msg, "Policy": text})
 	}
 	if !t.Verified {
 		fail("Verify ownership of this target before scanning it.")
 		return
 	}
-	p, err := policy.Parse([]byte(r.FormValue("policy")))
+	p, err := policy.Parse([]byte(text))
 	if err != nil {
 		fail("Policy problem: " + err.Error())
+		return
+	}
+	if strings.Contains(text, "PASTE-TOKEN-") {
+		fail("Replace PASTE-TOKEN-A and PASTE-TOKEN-B with your test users' tokens.")
 		return
 	}
 	if err := lockDown(p, t.Host); err != nil {
 		fail("Policy problem: " + err.Error() + ".")
 		return
 	}
-	if err := s.store.BumpScan(u.ID); err != nil {
-		fail(err.Error())
-		return
-	}
-	// The hosted service runs read-only, never write tests, and never production
-	// writes. Writes stay on the self-hosted runner the customer controls.
-	run, err := engine.Execute(r.Context(), p, engine.Options{Posture: true, Recon: true})
+	rid, err := s.store.StartScan(u.ID, t.ID)
 	if err != nil {
-		fail("Scan could not run: " + err.Error())
+		fail(upper(err.Error()) + ".")
 		return
 	}
-	doc := report.Build(p, run, nil)
-	dir := filepath.Join(s.store.ReportsDir(), id())
-	if err := report.Write(dir, doc, p, run, nil, nil); err != nil {
-		fail("Could not write the report: " + err.Error())
-		return
-	}
-	s.store.AddReport(&Report{UserID: u.ID, TargetID: t.ID, Source: "server-run", Result: doc.Result,
-		Findings: len(doc.Findings), HTMLPath: filepath.Join(dir, report.HTMLFile)})
-	s.store.Audit("scan", u.ID, t.Host+" result="+doc.Result)
+	s.jobs.Add(1)
+	go s.runScan(rid, t, u.ID, p)
 	http.Redirect(w, r, "/targets/"+t.ID, http.StatusSeeOther)
 }
+
+func upper(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 
 func (s *Server) viewReport(w http.ResponseWriter, r *http.Request, u *User) {
 	rep := s.store.Report(r.PathValue("id"))
 	if rep == nil || rep.UserID != u.ID {
 		http.NotFound(w, r)
+		return
+	}
+	if rep.HTMLPath == "" {
+		http.Error(w, "this scan has no report", http.StatusNotFound)
 		return
 	}
 	b, err := os.ReadFile(rep.HTMLPath)

@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,8 +22,7 @@ func (s *Server) uploadEvidence(w http.ResponseWriter, r *http.Request, u *User)
 		return
 	}
 	fail := func(msg string) {
-		s.render(w, r, targetPage, map[string]any{"User": u, "T": t, "Reports": s.store.ReportsOf(u.ID, t.ID),
-			"WellKnown": WellKnownPath, "Paystack": s.pay.Configured(), "UploadError": msg})
+		s.showTarget(w, r, u, t, map[string]any{"UploadError": msg})
 	}
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		fail("Upload too large or malformed.")
@@ -40,14 +40,29 @@ func (s *Server) uploadEvidence(w http.ResponseWriter, r *http.Request, u *User)
 		report.SARIFFile: true, report.SignatureFile: true}
 	optional := []string{report.ReproduceFile, report.PDFFile}
 	saved := map[string]bool{}
+	// Match by file name, so the whole folder can be chosen in one go.
+	picked := map[string]*multipart.FileHeader{}
+	for field, list := range r.MultipartForm.File {
+		for _, h := range list {
+			picked[filepath.Base(h.Filename)] = h
+			if len(list) == 1 && picked[field] == nil {
+				picked[field] = h
+			}
+		}
+	}
 	candidates := append([]string{}, optional...)
 	for n := range want {
 		candidates = append(candidates, n)
 	}
 	for _, name := range candidates {
-		f, _, err := r.FormFile(name)
-		if err != nil {
+		head := picked[name]
+		if head == nil {
 			continue
+		}
+		f, err := head.Open()
+		if err != nil {
+			fail("Could not read " + name + ".")
+			return
 		}
 		dst, err := os.Create(filepath.Join(dir, name))
 		if err != nil {

@@ -59,8 +59,8 @@ func TestWeakTargetIsFlagged(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	by := run(t, srv, true)
-	if !has(by["transport"], "high") {
-		t.Error("plain HTTP not flagged")
+	if has(by["transport"], "high") {
+		t.Error("plain HTTP on this machine is normal and must not fail a local test")
 	}
 	if !has(by["headers"], "medium") {
 		t.Error("missing security headers not flagged")
@@ -132,4 +132,13 @@ func flat(by map[string][]Finding) []Finding {
 		out = append(out, v...)
 	}
 	return out
+}
+
+func TestPlainHTTPIsSeriousOnARealHost(t *testing.T) {
+	base, _ := url.Parse("http://shop.example")
+	s := &scanner{p: &policy.Policy{Target: policy.Target{BaseURL: base.String()}}, base: base}
+	s.transport(context.Background())
+	if len(s.out) != 1 || s.out[0].Severity != "high" {
+		t.Errorf("got %+v", s.out)
+	}
 }

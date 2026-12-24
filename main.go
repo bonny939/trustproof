@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/bonny939/trustproof/internal/browser"
@@ -50,7 +51,7 @@ written permission to test.
 `
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	code, err := dispatch(ctx, os.Args[1:])
 	if err != nil {
@@ -82,7 +83,7 @@ func dispatch(ctx context.Context, args []string) (int, error) {
 	case "verify":
 		return 0, verify(args[1:])
 	case "serve":
-		return 0, serve(args[1:])
+		return 0, serve(ctx, args[1:])
 	case "version", "--version", "-v":
 		fmt.Printf("TrustProof %s\n", versionString())
 		return 0, nil
@@ -174,6 +175,9 @@ func run(ctx context.Context, args []string) (int, error) {
 		showPlan(p, *writes)
 		return 0, nil
 	}
+	if miss := p.MissingEnv(); len(miss) > 0 {
+		return 2, fmt.Errorf("the policy uses variables that are not set:\n  %s\nSet them to the test users' credentials, then run again", strings.Join(miss, "\n  "))
+	}
 	return execute(ctx, p, *out, *key, *base, *waivers, *browse, *src, *routes, engine.Options{Writes: *writes, Production: *prod,
 		Posture: !*noPosture, Recon: !*noRecon, Bypass: !*noBypass, Rate: *rateCheck, RatePath: *ratePath, NoConfirm: *noConfirm})
 }
@@ -259,6 +263,12 @@ func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath, waiv
 	}
 	for _, x := range d.Untested {
 		fmt.Printf("  UNPROVEN %s\n", x.Title)
+	}
+	if len(d.Hints) > 0 {
+		fmt.Println("\nFix these first, because they stop most tests from proving anything:")
+		for _, h := range d.Hints {
+			fmt.Println("  - " + h)
+		}
 	}
 	if os.Getenv("GITHUB_ACTIONS") == "true" {
 		printGitHubAnnotations(d)
@@ -453,6 +463,9 @@ func initPolicy(args []string) error {
 		return err
 	}
 	w, err := os.OpenFile(*out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%s already exists and was left as it is. Choose another name with --out", *out)
+	}
 	if err != nil {
 		return err
 	}
@@ -460,7 +473,7 @@ func initPolicy(args []string) error {
 	if _, err := w.WriteString(text); err != nil {
 		return err
 	}
-	fmt.Printf("Wrote %s. Open it and finish the lines marked TODO.\n", *out)
+	fmt.Printf("Wrote %s. Next:\n  1. Open it and fill in the lines marked TODO.\n  2. See what would be tested, without sending anything: trustproof run --policy %[1]s --plan\n  3. Run it: trustproof run --policy %[1]s\n", *out)
 	return nil
 }
 

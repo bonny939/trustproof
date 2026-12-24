@@ -313,10 +313,10 @@ cookies, CSRF tokens on every state-changing form, failed-login throttling, and
 webhook signature verification. Server-side scans are gated on domain-ownership
 verification and refuse private or loopback hosts.
 
-The hosted app is ready for a small pilot, not for open sign-up. It still has no
-password reset or email verification, because both need an email provider, and it
-keeps its data in one JSON file. It also needs your Paystack keys, TLS in front
-of it (with --secure-cookies), and a review of your own deployment.
+Scans run in the background, so closing the page does not stop one. New accounts
+confirm their email and can reset a password once `SMTP_HOST` and the other mail
+settings in [DEPLOY.md](DEPLOY.md) are set. The app runs on one server and keeps
+its data in a file. Put TLS in front of it and start it with --secure-cookies.
 
 ## Coverage mapped to OWASP API Security Top 10 (2023)
 

@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -143,6 +144,11 @@ func status(h http.Header) int {
 }
 
 func (s *scanner) transport(ctx context.Context) {
+	if ip := net.ParseIP(s.base.Hostname()); s.base.Scheme != "https" && (s.base.Hostname() == "localhost" || ip != nil && ip.IsLoopback()) {
+		s.add("info", "transport", "HTTPS was not checked, because the application runs on this machine",
+			"Plain HTTP is normal for local development. Test a deployed copy to check its encryption.", "", "", s.p.Target.BaseURL)
+		return
+	}
 	if s.base.Scheme != "https" {
 		s.add("high", "transport", "The application is served over plain HTTP",
 			"Traffic, including session tokens, travels unencrypted and can be read or changed on the network.",

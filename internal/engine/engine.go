@@ -87,6 +87,7 @@ type Run struct {
 	Finished time.Time
 	Tests    []*Test
 	Requests int
+	Hints    []string          // likely mistakes in the test setup, in plain words
 	Skipped  []string          // operations not run, with the reason
 	Shots    map[string][]byte // screenshot file name -> PNG bytes
 	Posture  []posture.Finding // non-exploit posture and recon findings
@@ -135,6 +136,9 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 		common: map[string]map[string]bool{}, tainted: map[string]bool{}, truth: map[string]map[string]bool{},
 		foreignSeen: map[string]bool{}}
 	run := &Run{Started: time.Now().UTC()}
+	if err := x.c.Ping(ctx); err != nil {
+		return nil, err
+	}
 	if err := x.c.SignIn(ctx); err != nil {
 		return nil, err
 	}
@@ -221,6 +225,7 @@ func Execute(ctx context.Context, p *policy.Policy, o Options) (*Run, error) {
 		t.ID = fmt.Sprintf("T%04d", i+1)
 	}
 	run.Requests = x.c.Sent
+	run.Hints = hints(p, x.tests)
 	run.Skipped = append(append(run.Skipped, x.skipped...), x.c.Notes()...)
 	if o.Capture != nil {
 		x.capture(run)
