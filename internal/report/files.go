@@ -98,6 +98,11 @@ func Write(dir string, d *Doc, p *policy.Policy, run *engine.Run, key ed25519.Pr
 	if err := writeFiles(dir, files); err != nil {
 		return err
 	}
+	// JUnit is written alongside but kept out of the signed set, so it never
+	// affects the signature or the hosted upload contract.
+	if err := writeFiles(dir, map[string][]byte{JUnitFile: JUnit(d)}); err != nil {
+		return err
+	}
 	if render != nil {
 		pdf, err := render(filepath.Join(dir, HTMLFile))
 		if err != nil {
