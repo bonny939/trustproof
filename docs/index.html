@@ -218,7 +218,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
         <a class="btn ghost" href="https://github.com/bonny939/trustproof/blob/main/docs/quickstart.md">Read the quickstart</a>
       </div>
       <div class="note">
-        <span><span class="tick">&#10003;</span> Every finding re-tested before it is reported</span>
+        <span><span class="tick">&#10003;</span> Findings checked against a control</span>
         <span><span class="tick">&#10003;</span> Signed, reproducible proof</span>
         <span><span class="tick">&#10003;</span> Zero dependencies</span>
       </div>
@@ -251,7 +251,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
 <section><div class="wrap">
   <div class="reveal"><p class="eyebrow">Capabilities</p><h2>The full authorization attack surface, with proof.</h2></div>
   <div class="grid g3" style="margin-top:28px">
-    <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 4-3 7-7 8-4-1-7-4-7-8V7z"/></svg></div><h3>BOLA &amp; IDOR</h3><p>Cross-user and cross-tenant object access, confirmed with canary markers so there is nothing false to triage.</p></div>
+    <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 4-3 7-7 8-4-1-7-4-7-8V7z"/></svg></div><h3>BOLA &amp; IDOR</h3><p>Cross-user and cross-tenant object access, confirmed with canary markers so there is far less to triage.</p></div>
     <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/></svg></div><h3>BFLA</h3><p>Role-to-function checks, including HTTP method flipping and forced browsing to privileged routes.</p></div>
     <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 8l9-5 9 5"/></svg></div><h3>BOPLA / mass assignment</h3><p>Injects server-controlled properties like <code>role</code> and <code>tenant_id</code> on writes and confirms via read-back.</p></div>
     <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/></svg></div><h3>Tenant isolation</h3><p>Tenant-key spoofing (CWE-639): names the victim tenant in <code>X-Tenant-ID</code> to catch request-scoped data.</p></div>
@@ -294,7 +294,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
 </div></section>
 
 <section id="pricing"><div class="wrap">
-  <div class="reveal"><p class="eyebrow">Editions</p><h2>The CLI is free. You charge for running it, standing behind it, and doing the work.</h2></div>
+  <div class="reveal"><p class="eyebrow">Editions</p><h2>The CLI is free. Pay when you want us to run it, support it or do the testing for you.</h2></div>
   <div class="tiers">
     <div class="tier reveal"><div class="ed">Community</div><h3>Open source</h3><div class="price">Free</div><p>The full engine, every tactic, SARIF, signed evidence, reproduce.sh. Self-hosted.</p><a class="btn ghost" href="https://github.com/bonny939/trustproof">Get it on GitHub</a></div>
     <div class="tier feat reveal"><div class="ed">Cloud / Team</div><h3>Hosted</h3><div class="price">From $49<span style="font-size:13px;color:var(--faint)">/mo</span></div><p style="margin-top:10px">We scan the sites you have verified and keep your signed reports and run history.</p><!-- When the hosted app is live, link this to https://app.trustproof.dev/signup --><a class="btn primary" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20Cloud%20early%20access">Request early access</a></div>

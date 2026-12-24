@@ -221,7 +221,7 @@ Keep the `.key` file secret and out of Git. Share the `.pub` file. The signature
 ## Speed, false positives, and CI
 
 - `target.concurrency` sends requests through a bounded worker pool while keeping the global `requests_per_second` rate, so large matrices finish faster without hitting the target harder. Results are identical to a sequential run.
-- Every finding is re-run (the confirm pass) and any leak that will not reproduce is downgraded to "suspected" rather than reported as confirmed. Turn it off with `--no-confirm`.
+- Leaks found by reads and lists are requested again (the confirm pass), and any that will not reproduce are downgraded to "suspected" rather than reported as confirmed. Turn it off with `--no-confirm`.
 - `--baseline evidence.json` fails the build only on findings that are new since that run.
 - `--waivers file.txt` lists accepted finding IDs (`TP-XXXXXXXX`, one per line, optional reason); they stay visible in the report but no longer fail CI.
 - Alongside the SARIF, each run writes `results.junit.xml`; under GitHub Actions, findings also print as inline annotations.
