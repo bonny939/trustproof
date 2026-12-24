@@ -76,7 +76,10 @@ For any other framework, use `init --openapi api.json`, or draft straight from a
 ```
 trustproof init --openapi-url https://staging.example.com/openapi.json
 trustproof init --graphql-url https://staging.example.com/graphql   # uses schema introspection
+trustproof init --har capture.har --mobile    # a phone capture (mitmproxy/Charles/Burp), telemetry stripped
 ```
+
+A mobile app is tested through its backend: the authorization boundary lives in the API the app calls, so capture the app's traffic and point `init --mobile` at it.
 
 ## The policy
 
@@ -95,6 +98,12 @@ trustproof init --graphql-url https://staging.example.com/graphql   # uses schem
 | `concurrency` | Requests in flight at once (the rate limit still applies). 0 or 1 is sequential |
 | `max_requests` | Hard ceiling on total requests to the target (0 = no ceiling) |
 | `workflows` | Multi-step checks: `setup` operations run first, then `step` is attempted `as` an identity and judged against `expect` (catches self-approval and other sequenced breaks) |
+| `reachability` | Segmentation checks: whether an identity (or `anonymous`) can reach a `url` it should not. Declared host by host, not a scanner |
+| identity `groups` | Directory (AD/LDAP) or app groups. A permission's `allow` matches an identity's role or any of its groups, so group-based authorization is tested like role-based |
+| identity `auth.oauth2` | Fetch a bearer token with the client-credentials or password grant |
+| identity `auth.hmac` | Sign every request (template over `{method} {path} {body} {ts}`), for signed APIs |
+| operation `grpc` | Test a gRPC service over Connect / gRPC-Web JSON: `{ service, method, message }`. No `.proto` needed |
+| target `client_cert` / `client_key` / `client_ca` | Client certificate for mutual TLS, when the target requires it |
 
 ## What the results mean
 
