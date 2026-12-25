@@ -3,13 +3,17 @@ package web
 import "html/template"
 
 const (
-	landingPage   = "landing"
-	loginPage     = "login"
-	signupPage    = "signup"
-	dashboardPage = "dashboard"
-	newTargetPage = "newtarget"
-	targetPage    = "target"
-	billingPage   = "billing"
+	landingPage     = "landing"
+	loginPage       = "login"
+	signupPage      = "signup"
+	dashboardPage   = "dashboard"
+	newTargetPage   = "newtarget"
+	targetPage      = "target"
+	billingPage     = "billing"
+	noticePage      = "notice"
+	confirmPageName = "confirm"
+	forgotPageName  = "forgot"
+	resetPageName   = "reset"
 )
 
 var pages = template.Must(template.New("").Parse(`
@@ -59,7 +63,7 @@ code{background:#eef2f7;padding:1px 5px;border-radius:5px;font-size:13px}
 <form method="post" action="/login"><label>Email</label><input name="email" type="email" autocomplete="username" required>
 <label>Password</label><input name="password" type="password" autocomplete="current-password" required>
 <p><button class="btn">Sign in</button></p></form>
-<p class="sm mut">No account? <a href="/signup">Sign up</a>.</p></div>
+<p class="sm mut"><a href="/forgot">Forgot your password?</a> No account? <a href="/signup">Sign up</a>.</p></div>
 {{template "layout_bot" .}}{{end}}
 
 {{define "signup"}}{{template "layout_top" .}}
@@ -70,7 +74,36 @@ code{background:#eef2f7;padding:1px 5px;border-radius:5px;font-size:13px}
 <p><button class="btn">Create account</button></p></form></div>
 {{template "layout_bot" .}}{{end}}
 
+{{define "notice"}}{{template "layout_top" .}}
+<div class="card"><h1>{{.Title}}</h1><p>{{.Text}}</p>
+{{if .Resend}}<form method="post" action="/confirm/resend"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn sec">Send a new link</button></form>{{end}}
+{{if .Home}}<p><a class="btn" href="/">Continue</a></p>{{end}}</div>
+{{template "layout_bot" .}}{{end}}
+
+{{define "confirm"}}{{template "layout_top" .}}
+<div class="card"><h1>Confirm your email</h1>
+<form method="post" action="/confirm"><input type="hidden" name="token" value="{{.Token}}"><button class="btn">Confirm</button></form></div>
+{{template "layout_bot" .}}{{end}}
+
+{{define "forgot"}}{{template "layout_top" .}}
+<div class="card"><h1>Forgot your password?</h1>
+{{if .Mail}}<p class="mut">Enter your email and we will send you a link to choose a new one.</p>
+<form method="post" action="/forgot"><label>Email</label><input name="email" type="email" autocomplete="username" required>
+<p><button class="btn">Send the link</button></p></form>
+{{else}}<p>This server cannot send email yet. Contact the person who runs it.</p>{{end}}</div>
+{{template "layout_bot" .}}{{end}}
+
+{{define "reset"}}{{template "layout_top" .}}
+<div class="card"><h1>Choose a new password</h1>{{if .Error}}<div class="err">{{.Error}}</div>{{end}}
+<form method="post" action="/reset"><input type="hidden" name="token" value="{{.Token}}">
+<label>New password <span class="mut sm">(at least 10 characters)</span></label>
+<input name="password" type="password" autocomplete="new-password" required>
+<p><button class="btn">Save</button></p></form></div>
+{{template "layout_bot" .}}{{end}}
+
 {{define "dashboard"}}{{template "layout_top" .}}
+{{if .Unconfirmed}}<div class="card">Confirm your email to add a target. We sent a link to {{.User.Email}}.
+<form method="post" action="/confirm/resend"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn ghost">Send it again</button></form></div>{{end}}
 <div class="row" style="justify-content:space-between"><h1>Your targets</h1><a class="btn" href="/targets/new">Add target</a></div>
 {{if not .Targets}}<div class="card mut">No targets yet. Add the app, API or agent surface you want to prove is isolated.</div>{{end}}
 {{range .Targets}}<div class="card"><div class="row" style="justify-content:space-between">
@@ -81,13 +114,13 @@ code{background:#eef2f7;padding:1px 5px;border-radius:5px;font-size:13px}
 
 {{define "newtarget"}}{{template "layout_top" .}}
 <div class="card"><h1>Add a target</h1>{{if .Error}}<div class="err">{{.Error}}</div>{{end}}
-<form method="post" action="/targets"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Name</label><input name="name" placeholder="SACCO Standard (staging)">
+<form method="post" action="/targets"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Name</label><input name="name" placeholder="My app (staging)">
 <label>Base URL</label><input name="base_url" type="url" placeholder="https://staging.example.com" required>
 <p class="sm mut">You will prove you control this host before any server-side scan runs.</p>
 <p><button class="btn">Add target</button></p></form></div>
 {{template "layout_bot" .}}{{end}}
 
-{{define "target"}}{{template "layout_top" .}}
+{{define "target"}}{{template "layout_top" .}}{{if .Running}}<meta http-equiv="refresh" content="5">{{end}}
 <div class="row" style="justify-content:space-between"><div><h1 style="margin-bottom:0">{{.T.Name}}</h1>
 <div class="sm mut">{{.T.BaseURL}}</div></div>
 <div>{{if .T.Verified}}<span class="pill ok">verified</span>{{else}}<span class="pill no">unverified</span>{{end}}</div></div>
@@ -102,19 +135,15 @@ code{background:#eef2f7;padding:1px 5px;border-radius:5px;font-size:13px}
 <p class="sm mut">Ran the CLI yourself? Upload the bundle it produced. The signature and every file hash are checked here before it is stored.</p>
 {{if .UploadError}}<div class="err">{{.UploadError}}</div>{{end}}
 <form method="post" action="/targets/{{.T.ID}}/upload" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<div class="row"><div><label class="sm">evidence.json</label><input type="file" name="evidence.json" required></div>
-<div><label class="sm">report.html</label><input type="file" name="report.html" required></div></div>
-<div class="row"><div><label class="sm">results.sarif</label><input type="file" name="results.sarif" required></div>
-<div><label class="sm">signature.json</label><input type="file" name="signature.json" required></div></div>
-<div class="row"><div><label class="sm">reproduce.sh</label><input type="file" name="reproduce.sh" required></div>
-<div><label class="sm">report.pdf <span class="mut">(optional)</span></label><input type="file" name="report.pdf"></div></div>
+<label class="sm">Choose every file in the report folder</label><input type="file" name="files" multiple required>
 <p><button class="btn">Verify &amp; store</button></p></form></div>
 
-{{if .T.Verified}}<div class="card"><h2>Run a scan here</h2>
-<p class="sm mut">TrustProof runs read-only authorization and posture tests from the server against this verified host. Paste the policy, with short-lived test credentials written in it: ${...} variables, other hosts and client certificates work only in the CLI. Write tests also stay in the CLI.</p>
+{{if .Running}}<div class="card"><h2>Scan running</h2>{{if .ScanError}}<div class="err">{{.ScanError}}</div>{{end}}<p class="mut">This page updates by itself. You can close it, and the scan will carry on.</p></div>
+{{else if .T.Verified}}<div class="card"><h2>Run a scan here</h2>
+<p class="sm mut">TrustProof runs read-only authorization and posture tests from the server against this verified host. Edit this example to match your app, with short-lived test credentials written in it: ${...} variables, other hosts and client certificates work only in the CLI. Write tests also stay in the CLI.</p>
 {{if .ScanError}}<div class="err">{{.ScanError}}</div>{{end}}
 <form method="post" action="/targets/{{.T.ID}}/scan"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Policy (YAML)</label>
-<textarea name="policy" required placeholder="target:&#10;  base_url: {{.T.BaseURL}}&#10;identities: ...&#10;operations: ..."></textarea>
+<textarea name="policy" required rows="24" spellcheck="false">{{.Policy}}</textarea>
 <p><button class="btn">Run scan</button></p></form></div>
 {{else}}<div class="card mut sm">Verify ownership to enable server-side scanning.</div>{{end}}
 
@@ -122,9 +151,9 @@ code{background:#eef2f7;padding:1px 5px;border-radius:5px;font-size:13px}
 {{if not .Reports}}<p class="mut sm">No reports yet.</p>
 {{else}}<table><tr><th>When</th><th>Source</th><th>Result</th><th>Findings</th><th>Signed</th><th></th></tr>
 {{range .Reports}}<tr><td class="sm">{{.CreatedAt.Format "2006-01-02 15:04"}}</td><td class="sm">{{.Source}}</td>
-<td>{{if eq .Result "passed"}}<span class="pill ok">passed</span>{{else if eq .Result "failed"}}<span class="pill no">failed</span>{{else}}<span class="pill">{{.Result}}</span>{{end}}</td>
+<td>{{if eq .Result "passed"}}<span class="pill ok">passed</span>{{else if eq .Result "failed"}}<span class="pill no">failed</span>{{else}}<span class="pill">{{if eq .Result "error"}}could not run{{else}}{{.Result}}{{end}}</span>{{with .Problem}}<div class="sm mut">{{.}}</div>{{end}}{{end}}</td>
 <td>{{.Findings}}</td><td class="sm">{{if .Signed}}{{.Signer}}{{else}}no{{end}}</td>
-<td><a href="/reports/{{.ID}}">view</a></td></tr>{{end}}</table>{{end}}</div>
+<td>{{if .HTMLPath}}<a href="/reports/{{.ID}}">view</a>{{end}}</td></tr>{{end}}</table>{{end}}</div>
 {{template "layout_bot" .}}{{end}}
 
 {{define "billing"}}{{template "layout_top" .}}

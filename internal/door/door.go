@@ -5,6 +5,7 @@ package door
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -149,6 +150,32 @@ func hostOf(raw string) string {
 // ErrCeiling is returned when a run hits its configured request ceiling. It
 // aborts the run rather than quietly hammering a target past the agreed budget.
 var errCeiling = fmt.Errorf("request ceiling reached")
+
+// Ping checks that the target can be reached at all. Any answer will do.
+func (c *Client) Ping(ctx context.Context) error {
+	if c.setup != nil {
+		return c.setup
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.p.Target.BaseURL, "/")+"/", nil)
+	if err != nil {
+		return err
+	}
+	res, err := c.http.Do(req)
+	if err == nil {
+		res.Body.Close()
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var dial *net.OpError
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	if errors.As(err, &dns) || errors.As(err, &cert) || errors.As(err, &dial) && dial.Op == "dial" {
+		return fmt.Errorf("could not reach %s: %w. Check target.base_url and that the application is running", c.p.Target.BaseURL, errors.Unwrap(err))
+	}
+	return nil // slow or odd answers are judged test by test
+}
 
 // SignIn prepares the headers for every identity, logging in where needed.
 func (c *Client) SignIn(ctx context.Context) error {

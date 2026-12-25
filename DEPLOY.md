@@ -34,6 +34,11 @@ Environment, in `/etc/trustproof.env` (never commit this):
     PAYSTACK_CURRENCY=USD
     PAYSTACK_PLAN_PRO=PLN_xxx
     PAYSTACK_PLAN_TEAM=PLN_xxx
+    SMTP_HOST=smtp.your-provider.com
+    SMTP_PORT=587
+    SMTP_USER=xxx
+    SMTP_PASS=xxx
+    MAIL_FROM=TrustProof <no-reply@trustproof.dev>
 
 systemd unit, `/etc/systemd/system/trustproof.service`:
 
@@ -79,8 +84,16 @@ under `--data`.
 When the app is running, change the "Request early access" link in
 `docs/index.html` to `https://app.trustproof.dev/signup`.
 
-Data: the store is a JSON file under `--data`. Fine for a pilot. Move to
-Postgres before serious load.
+Email: any provider that offers SMTP works, for example Brevo, Mailgun, Amazon
+SES or Google Workspace. Verify your sending domain with them first (SPF and
+DKIM), or the messages land in spam. With `SMTP_HOST` set, new accounts must
+confirm their email and people can reset a password. Without it the app runs in
+pilot mode, with neither.
+
+Data: everything is in `store.json` under `--data`, with 14 daily copies in
+`backups/`. Copy that folder to another machine every day. In a test with 2,000
+users and 40,000 reports one save took about 0.2 seconds, so one server is enough
+to start. Running several servers needs a shared database, which is not built.
 
 ## 3. CLI release (so `go install` works)
 

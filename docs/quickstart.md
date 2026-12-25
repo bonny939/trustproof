@@ -42,13 +42,27 @@ trustproof init --laravel routes.json   # from: php artisan route:list --json
 trustproof init --openapi api.json      # from an OpenAPI 3 spec
 ```
 
-Open the draft, fill the lines marked `TODO` (test users and their tokens,
-record canaries, permissions), then run:
+This writes `trustproof.yml`. Open it and fill in the lines marked `TODO`. If you
+miss one, the next command lists it. For each kind of data you need two records,
+one per customer account, with the "canary" text saved inside them.
+
+Set each test user's token, using the names in the draft, then check the plan.
+It sends nothing:
+
+```
+export ADMIN_A_TOKEN=...
+trustproof run --plan
+```
+
+Now run it:
 
 ```
 trustproof keygen --out key                       # once, to sign reports
-trustproof run --policy policy.yml --key key.key --out report
+trustproof run --key key.key --out report
 ```
+
+If a token is wrong or a record cannot be found, the output ends with a short
+list of what to fix first.
 
 You get `report/report.html`, `results.sarif` for CI, a signed evidence
 bundle, and `reproduce.sh` - a standalone proof of concept for each finding.

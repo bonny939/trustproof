@@ -16,6 +16,7 @@ import (
 
 	"github.com/bonny939/trustproof/internal/engine"
 	"github.com/bonny939/trustproof/internal/policy"
+	"github.com/bonny939/trustproof/internal/posture"
 )
 
 func billingServer(t *testing.T, api http.HandlerFunc) (*Server, *User) {
@@ -217,7 +218,10 @@ func TestHostedScanKeepsServerSecretsAndNetwork(t *testing.T) {
 	hits = 0
 	p, _ = policy.Parse([]byte(fmt.Sprintf(hostedPolicy, target.URL, "", `headers: { A: b }`, "")))
 	p.Hosted = policy.Hosted{NoEnv: true, PublicOnly: true}
-	if _, err := engine.Execute(context.Background(), p, engine.Options{Posture: true, Recon: true, Rate: true}); err != nil {
+	if _, err := engine.Execute(context.Background(), p, engine.Options{Posture: true, Recon: true, Rate: true}); err == nil || !strings.Contains(err.Error(), "internal address") {
+		t.Errorf("want a refusal, got %v", err)
+	}
+	if _, err := posture.Run(context.Background(), p, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if hits != 0 {

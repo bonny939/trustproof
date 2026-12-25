@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -297,6 +298,9 @@ var envRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 // Load reads a policy file (YAML subset or JSON) and validates it.
 func Load(path string) (*Policy, error) {
 	src, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("there is no policy file at %s. Create one with trustproof init, name yours with --policy, or see it work first with trustproof demo", path)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +312,49 @@ func Load(path string) (*Policy, error) {
 	return p, nil
 }
 
+var (
+	todoRe  = regexp.MustCompile(`:\s*"?TODO"?\s*(?:[,}#]|$)|:\s*"?TODO (?:name of the application|who gave permission for this test)`)
+	draftRe = regexp.MustCompile(`:\s*https://staging\.example\.com\s*# TODO`)
+)
+
+// unfinished lists the placeholder lines of a draft, all at once, so that a new
+// user can fix the file in one pass and no test ever runs against a placeholder.
+func unfinished(src []byte) error {
+	var left []string
+	for i, line := range strings.Split(string(src), "\n") {
+		text := strings.TrimSpace(line)
+		if !strings.HasPrefix(text, "#") && (todoRe.MatchString(text) || draftRe.MatchString(text)) {
+			left = append(left, fmt.Sprintf("line %d: %s", i+1, text))
+		}
+	}
+	if len(left) == 0 {
+		return nil
+	}
+	return fmt.Errorf("this draft is not finished. Fill in these lines:\n  %s", strings.Join(left, "\n  "))
+}
+
+// MissingEnv returns the ${NAME} variables the policy uses that are not set.
+func (p *Policy) MissingEnv() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, line := range strings.Split(string(p.Source), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		for _, m := range envRe.FindAllStringSubmatch(line, -1) {
+			if os.Getenv(m[1]) == "" && !seen[m[1]] {
+				seen[m[1]] = true
+				out = append(out, m[1])
+			}
+		}
+	}
+	return out
+}
+
 func Parse(src []byte) (*Policy, error) {
+	if err := unfinished(src); err != nil {
+		return nil, err
+	}
 	js := src
 	if t := bytes.TrimSpace(src); len(t) == 0 || t[0] != '{' {
 		tree, err := miniyaml.Parse(src)

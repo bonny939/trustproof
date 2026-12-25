@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -20,7 +22,7 @@ import (
 //
 //	PAYSTACK_SECRET_KEY, PAYSTACK_PUBLIC_KEY, optional PAYSTACK_CURRENCY (USD),
 //	PAYSTACK_PLAN_PRO and PAYSTACK_PLAN_TEAM (see DEPLOY.md).
-func serve(args []string) error {
+func serve(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", ":8080", "address to listen on")
 	dataDir := fs.String("data", "trustproof-data", "directory for the data store and reports")
@@ -38,6 +40,11 @@ func serve(args []string) error {
 		return err
 	}
 	srv := web.NewServer(store, *base, *secure)
+	mailer, err := web.NewMailer()
+	if err != nil {
+		return err
+	}
+	srv.UseMail(mailer)
 	httpSrv := &http.Server{
 		Addr:              *addr,
 		Handler:           srv.Handler(),
@@ -51,8 +58,27 @@ func serve(args []string) error {
 	} else {
 		fmt.Fprintln(os.Stderr, "Paystack billing: not configured (set PAYSTACK_SECRET_KEY to enable)")
 	}
+	if mailer != nil {
+		fmt.Fprintln(os.Stderr, "Email: configured (verification and password reset are on)")
+	} else {
+		fmt.Fprintln(os.Stderr, "Email: not configured. Set SMTP_HOST and MAIL_FROM before you open sign-up to the public")
+	}
 	log.SetFlags(0)
-	return httpSrv.ListenAndServe()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		<-ctx.Done()
+		fmt.Fprintln(os.Stderr, "Stopping. Waiting up to 60 seconds for running scans")
+		end, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		httpSrv.Shutdown(end)
+		srv.Drain(60 * time.Second)
+	}()
+	if err := httpSrv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	<-stopped
+	return nil
 }
 
 // loadDotEnv reads KEY=VALUE lines from an optional .env file and sets any that

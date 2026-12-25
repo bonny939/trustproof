@@ -28,6 +28,9 @@ func TestConfirmDowngradesFlakyLeak(t *testing.T) {
 			json.NewEncoder(w).Encode(rec)
 			return
 		}
+		if r.URL.Path == "/" {
+			return // the check that the target answers at all
+		}
 		mu.Lock()
 		attackerHits++
 		first := attackerHits == 1
