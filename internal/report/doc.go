@@ -324,6 +324,19 @@ func (d *Doc) SeverePosture() bool {
 	return false
 }
 
+// ExitCode is the verdict a build acts on: 0 pass, 1 a new way past the rules,
+// 3 the proof is incomplete. The command and the CI files all use it, so they
+// cannot disagree.
+func (d *Doc) ExitCode() int {
+	switch {
+	case d.NewFindings() > 0 || d.SeverePosture() || d.SevereWhitebox():
+		return 1
+	case d.Result == "incomplete" || len(d.Untested) > 0:
+		return 3
+	}
+	return 0
+}
+
 // NewFindings counts findings the baseline did not have and that are not waived.
 func (d *Doc) NewFindings() int {
 	n := 0

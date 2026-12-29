@@ -7,14 +7,13 @@ is static. The hosted app is a service.
 
 ## 1. Website (marketing site + llms.txt)
 
-Served from `docs/` by GitHub Pages at the domain in `docs/CNAME`
-(trustproof.dev).
+Served from `docs/` by GitHub Pages at https://bonny939.github.io/trustproof/.
 
-GitHub: Settings, Pages, Deploy from branch, `main`, `/docs`. Then enable
-"Enforce HTTPS" once the certificate is issued.
+GitHub: Settings, Pages, Deploy from branch, `main`, `/docs`. The file for AI
+assistants is then at https://bonny939.github.io/trustproof/llms.txt.
 
-DNS at your registrar for an apex domain (trustproof.dev), four A records to
-GitHub Pages:
+To use your own domain later, enter it under Settings, Pages, Custom domain.
+At your registrar, add four A records for the apex domain and one CNAME:
 
     A   @   185.199.108.153
     A   @   185.199.109.153
@@ -22,12 +21,12 @@ GitHub Pages:
     A   @   185.199.111.153
     CNAME www bonny939.github.io
 
-Propagation takes minutes to a few hours. After it resolves, llms.txt is live at
-https://trustproof.dev/llms.txt, which is what AI assistants look for.
+Turn on "Enforce HTTPS" once the certificate is issued, and update the
+`homepage` lines in `.goreleaser.yaml`.
 
 ## 2. Hosted app (trustproof serve)
 
-Runs on a small Linux VPS. Build or copy the linux binary to the server.
+Replace `example.com` below with a domain you own. Runs on a small Linux VPS. Build or copy the linux binary to the server.
 
 Environment, in `/etc/trustproof.env` (never commit this):
 
@@ -40,7 +39,7 @@ Environment, in `/etc/trustproof.env` (never commit this):
     SMTP_PORT=587
     SMTP_USER=xxx
     SMTP_PASS=xxx
-    MAIL_FROM=TrustProof <no-reply@trustproof.dev>
+    MAIL_FROM=TrustProof <no-reply@example.com>
 
 systemd unit, `/etc/systemd/system/trustproof.service`:
 
@@ -50,7 +49,7 @@ systemd unit, `/etc/systemd/system/trustproof.service`:
     [Service]
     EnvironmentFile=/etc/trustproof.env
     ExecStart=/usr/local/bin/trustproof serve --addr 127.0.0.1:8080 \
-      --base-url https://app.trustproof.dev --data /var/lib/trustproof --secure-cookies
+      --base-url https://app.example.com --data /var/lib/trustproof --secure-cookies
     Restart=always
     User=trustproof
     [Install]
@@ -60,15 +59,15 @@ Then: `systemctl enable --now trustproof`.
 
 TLS with Caddy, `/etc/caddy/Caddyfile`:
 
-    app.trustproof.dev {
+    app.example.com {
         reverse_proxy 127.0.0.1:8080
     }
 
 Caddy obtains and renews the certificate automatically. Point an A record for
-`app.trustproof.dev` at the server IP.
+`app.example.com` at the server IP.
 
 Paystack: in the dashboard, set the webhook to
-`https://app.trustproof.dev/billing/webhook`. That is what upgrades a customer's
+`https://app.example.com/billing/webhook`. That is what upgrades a customer's
 plan after payment. Confirm USD is enabled on the account.
 
 Recurring billing: create two monthly plans in the Paystack dashboard, $49 (Pro)
@@ -84,7 +83,7 @@ test keys, then set the live keys. Rejected payments are recorded in `audit.log`
 under `--data`.
 
 When the app is running, change the "Request early access" link in
-`docs/index.html` to `https://app.trustproof.dev/signup`.
+`docs/index.html` to `https://app.example.com/signup`.
 
 Email: any provider that offers SMTP works, for example Brevo, Mailgun, Amazon
 SES or Google Workspace. Verify your sending domain with them first (SPF and

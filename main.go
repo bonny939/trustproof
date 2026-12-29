@@ -277,14 +277,11 @@ func execute(ctx context.Context, p *policy.Policy, out, keyPath, basePath, waiv
 	for _, x := range d.Whitebox {
 		fmt.Printf("  %-8s %s\n", strings.ToUpper(x.Severity), x.Title)
 	}
-	switch {
-	case d.NewFindings() > 0 || d.SeverePosture() || d.SevereWhitebox():
-		return 1, nil
-	case d.Result == "incomplete" || len(d.Untested) > 0:
+	code := d.ExitCode()
+	if code == 3 {
 		fmt.Println("No new bypass was found, but some tests did not settle. See the report.")
-		return 3, nil
 	}
-	return 0, nil
+	return code, nil
 }
 
 // printGitHubAnnotations emits workflow commands GitHub Actions renders as
