@@ -46,7 +46,10 @@ type User struct {
 	PaidUntil    time.Time `json:"paid_until"`
 	Subscription string    `json:"subscription,omitempty"`
 	// EmailVerified is set once the user opens a link we sent them.
-	EmailVerified bool `json:"email_verified"`
+	PolarUpdated  time.Time `json:"polar_updated,omitempty"`
+	PolarID       string    `json:"polar_id,omitempty"`
+	PolarEnding   bool      `json:"polar_ending,omitempty"`
+	EmailVerified bool      `json:"email_verified"`
 }
 
 type Target struct {
@@ -183,10 +186,23 @@ func (s *Store) backup(b []byte) {
 		return
 	}
 	s.lastBackup = time.Now()
-	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 14 {
-		for _, e := range entries[:len(entries)-14] { // ReadDir is name-sorted, dates sort chronologically
-			os.Remove(filepath.Join(dir, e.Name()))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	// ReadDir sorts by name. Only prune our dated snapshots.
+	var snapshots []string
+	for _, e := range entries {
+		if !e.Type().IsRegular() {
+			continue
 		}
+		if _, err := time.Parse("store-2006-01-02.json", e.Name()); err == nil {
+			snapshots = append(snapshots, e.Name())
+		}
+	}
+	for len(snapshots) > 14 {
+		os.Remove(filepath.Join(dir, snapshots[0]))
+		snapshots = snapshots[1:]
 	}
 }
 
@@ -210,9 +226,16 @@ func (s *Store) ApplyPayment(ref, uid string, p Plan, now time.Time) (bool, erro
 	if u.Plan == p && u.PaidUntil.After(from) {
 		from = u.PaidUntil // paying early adds to the time already paid for
 	}
+	previousPlan, previousUntil := u.Plan, u.PaidUntil
 	u.Plan, u.PaidUntil = p, from.AddDate(0, 1, 0)
 	s.d.Processed[ref] = true
-	return true, s.flush()
+	if err := s.flush(); err != nil {
+		// Let the provider retry this reference after a storage failure.
+		delete(s.d.Processed, ref)
+		u.Plan, u.PaidUntil = previousPlan, previousUntil
+		return false, err
+	}
+	return true, nil
 }
 
 // SetSubscription remembers the Paystack subscription, or forgets it when code
@@ -224,8 +247,13 @@ func (s *Store) SetSubscription(uid, code string) error {
 	if !ok {
 		return errors.New("no such user")
 	}
+	old := u.Subscription
 	u.Subscription = code
-	return s.flush()
+	if err := s.flush(); err != nil {
+		u.Subscription = old
+		return err
+	}
+	return nil
 }
 
 // graceDays gives a late renewal time to arrive before access stops.
@@ -234,6 +262,9 @@ const graceDays = 3
 // planAt is the plan a user really has at a moment: a paid plan ends when its
 // payments do.
 func (u *User) planAt(now time.Time) Plan {
+	if u.PolarID != "" && !now.Before(u.PaidUntil) {
+		return PlanFree
+	}
 	if u.Plan != PlanFree && now.After(u.PaidUntil.AddDate(0, 0, graceDays)) {
 		return PlanFree
 	}
@@ -282,7 +313,11 @@ func (s *Store) CreateUser(email, passHash string) (*User, error) {
 	}
 	u := &User{ID: id(), Email: email, PassHash: passHash, Plan: PlanFree, CreatedAt: time.Now().UTC()}
 	s.d.Users[u.ID] = u
-	return u, s.flush()
+	if err := s.flush(); err != nil {
+		delete(s.d.Users, u.ID)
+		return nil, err
+	}
+	return u, nil
 }
 
 func (s *Store) UserByEmail(email string) *User {
@@ -317,7 +352,11 @@ func (s *Store) NewSession(uid string) (*Session, error) {
 		}
 	}
 	s.d.Sessions[sess.ID] = sess
-	return sess, s.flush()
+	if err := s.flush(); err != nil {
+		delete(s.d.Sessions, sess.ID)
+		return nil, err
+	}
+	return sess, nil
 }
 
 func (s *Store) Session(sid string) *Session {
@@ -406,7 +445,11 @@ func (s *Store) AddReport(r *Report) error {
 	r.ID = id()
 	r.CreatedAt = time.Now().UTC()
 	s.d.Reports[r.ID] = r
-	return s.flush()
+	if err := s.flush(); err != nil {
+		delete(s.d.Reports, r.ID)
+		return err
+	}
+	return nil
 }
 
 func (s *Store) Report(rid string) *Report {

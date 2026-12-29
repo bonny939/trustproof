@@ -8,12 +8,11 @@ import (
 )
 
 func (s *Server) billing(w http.ResponseWriter, r *http.Request, u *User) {
-	s.render(w, r, billingPage, map[string]any{"User": u, "Paystack": s.pay.Configured(),
-		"Limits": limitsView()})
+	s.render(w, r, billingPage, map[string]any{"User": u, "Paystack": s.pay.Configured(), "Polar": s.polar != nil, "TestMode": s.polar != nil || s.pay.testMode(), "Limits": limitsView(), "Pending": r.URL.Query().Get("pending") == "1" && u.Plan == PlanFree})
 }
 
 func (s *Server) manageBilling(w http.ResponseWriter, r *http.Request, u *User) {
-	if u.Subscription == "" {
+	if u.Subscription == "" || !s.pay.Configured() {
 		http.Redirect(w, r, "/billing", http.StatusSeeOther)
 		return
 	}
@@ -53,6 +52,10 @@ func (s *Server) checkout(w http.ResponseWriter, r *http.Request, u *User) {
 	if !s.pay.Configured() {
 		s.render(w, r, billingPage, map[string]any{"User": u, "Paystack": false, "Limits": limitsView(),
 			"Error": "Billing is not configured on this server yet (no Paystack keys set)."})
+		return
+	}
+	if s.invites != nil && s.pay.planCodes[plan] == "" {
+		http.Error(w, "This pilot plan has no monthly test subscription configured.", 503)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)

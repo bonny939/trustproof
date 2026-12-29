@@ -29,10 +29,16 @@ func (s *Server) uploadEvidence(w http.ResponseWriter, r *http.Request, u *User)
 		return
 	}
 	dir := filepath.Join(s.store.ReportsDir(), id())
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		fail(err.Error())
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		fail("Storage unavailable. Contact your pilot coordinator.")
 		return
 	}
+	committed := false
+	defer func() {
+		if !committed {
+			os.RemoveAll(dir)
+		}
+	}()
 	// Required files, plus the optional ones the CLI also signs. Everything the
 	// signature covers must be present, so reproduce.sh is saved when uploaded;
 	// report.pdf is accepted too when the bundle was produced with --browser.
@@ -64,39 +70,45 @@ func (s *Server) uploadEvidence(w http.ResponseWriter, r *http.Request, u *User)
 			fail("Could not read " + name + ".")
 			return
 		}
-		dst, err := os.Create(filepath.Join(dir, name))
+		dst, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
 			f.Close()
-			fail(err.Error())
+			fail("Storage unavailable. Contact your pilot coordinator.")
 			return
 		}
-		io.Copy(dst, f)
-		dst.Close()
+		_, copyErr := io.Copy(dst, f)
+		closeErr := dst.Close()
 		f.Close()
+		if copyErr != nil || closeErr != nil {
+			fail("Upload could not be saved. Try again.")
+			return
+		}
 		saved[name] = true
 	}
 	for n := range want {
 		if !saved[n] {
-			os.RemoveAll(dir)
 			fail("Missing " + n + ". Upload the whole bundle the CLI produced (evidence.json, report.html, results.sarif, signature.json, reproduce.sh).")
 			return
 		}
 	}
 	// The gate: verify the signature and every covered hash.
-	sig, pub, err := report.Verify(dir, nil)
+	_, pub, err := report.Verify(dir, nil)
 	if err != nil {
-		os.RemoveAll(dir)
 		fail("Signature check failed: " + err.Error() + ". The bundle was changed after signing, or is not a TrustProof bundle.")
 		return
 	}
 	var doc report.Doc
-	if b, err := os.ReadFile(filepath.Join(dir, report.EvidenceFile)); err == nil {
-		json.Unmarshal(b, &doc)
+	if b, err := os.ReadFile(filepath.Join(dir, report.EvidenceFile)); err != nil || json.Unmarshal(b, &doc) != nil || doc.Result == "" {
+		fail("The evidence file does not contain a readable report result.")
+		return
 	}
-	s.store.AddReport(&Report{UserID: u.ID, TargetID: t.ID, Source: "uploaded",
+	if err := s.store.AddReport(&Report{UserID: u.ID, TargetID: t.ID, Source: "uploaded",
 		Result: doc.Result, Findings: len(doc.Findings),
-		HTMLPath: filepath.Join(dir, report.HTMLFile), Signed: true, Signer: report.Fingerprint(pub)})
+		HTMLPath: filepath.Join(dir, report.HTMLFile), Signed: true, Signer: report.Fingerprint(pub)}); err != nil {
+		fail("The report could not be stored. Please retry.")
+		return
+	}
+	committed = true
 	s.store.Audit("evidence.upload", u.ID, t.Host+" signer="+report.Fingerprint(pub))
-	_ = sig
 	http.Redirect(w, r, "/targets/"+t.ID, http.StatusSeeOther)
 }

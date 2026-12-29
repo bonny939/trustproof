@@ -53,10 +53,9 @@ func serve(ctx context.Context, args []string) error {
 		IdleTimeout:       2 * time.Minute,
 	}
 	fmt.Fprintf(os.Stderr, "TrustProof serving on %s (data in %s)\n", *addr, *dataDir)
-	if web.NewPaystack().Configured() {
-		fmt.Fprintln(os.Stderr, "Paystack billing: configured")
-	} else {
-		fmt.Fprintln(os.Stderr, "Paystack billing: not configured (set PAYSTACK_SECRET_KEY to enable)")
+	fmt.Fprintln(os.Stderr, "Billing:", srv.BillingStatus())
+	if _, pilot := os.LookupEnv("TRUSTPROOF_PILOT_EMAILS"); pilot {
+		fmt.Fprintln(os.Stderr, "Private pilot registration requires an invited email and configured SMTP.")
 	}
 	if mailer != nil {
 		fmt.Fprintln(os.Stderr, "Email: configured (verification and password reset are on)")
