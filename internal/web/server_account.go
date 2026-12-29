@@ -35,7 +35,7 @@ func (s *Server) sendVerification(u *User) error {
 
 // ready reports whether the account may use features that cost money or send
 // traffic. Without email set up there is nothing to confirm.
-func (s *Server) ready(u *User) bool { return s.mail == nil || u.EmailVerified }
+func (s *Server) ready(u *User) bool { return (s.mail == nil && s.invites == nil) || u.EmailVerified }
 
 // confirmed wraps a handler that needs a confirmed email address.
 func (s *Server) confirmed(h func(http.ResponseWriter, *http.Request, *User)) func(http.ResponseWriter, *http.Request, *User) {

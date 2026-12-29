@@ -49,6 +49,8 @@ func NewPaystack() *Paystack {
 	}
 }
 
+func (p *Paystack) testMode() bool { return strings.HasPrefix(p.secret, "sk_test_") }
+
 func (p *Paystack) Configured() bool { return p.secret != "" }
 
 func (p *Paystack) do(ctx context.Context, method, path string, body any) (map[string]any, error) {

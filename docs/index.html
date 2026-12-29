@@ -210,21 +210,21 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
 <header class="hero" id="top"><div class="wrap">
   <div class="hero-grid">
     <div>
-      <span class="chip"><span class="dot"></span>v1.0 &middot; ships as one Go binary</span>
-      <h1>Prove your authorization <span class="em">actually holds.</span></h1>
-      <p class="sub">TrustProof tests whether one user, role, or tenant can reach another's data across your REST and GraphQL APIs, web app, and AI-agent tools. It confirms every finding with the record's own private marker, and hands you signed, reproducible evidence.</p>
+      <span class="chip"><span class="dot"></span>Open source &middot; one Go binary</span>
+      <h1>Can one customer see <span class="em">another’s data?</span></h1>
+      <p class="sub">TrustProof tests whether one user, role, or tenant can reach another's data across your REST and GraphQL APIs, web app, and AI-agent tools. Review the evidence for each result and sign reports for your team.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/bonny939/trustproof">Get it on GitHub</a>
         <a class="btn ghost" href="https://github.com/bonny939/trustproof/blob/main/docs/quickstart.md">Read the quickstart</a>
       </div>
       <div class="note">
         <span><span class="tick">&#10003;</span> Findings checked against a control</span>
-        <span><span class="tick">&#10003;</span> Signed, reproducible proof</span>
+        <span><span class="tick">&#10003;</span> Optional report signing</span>
         <span><span class="tick">&#10003;</span> Zero dependencies</span>
       </div>
     </div>
     <div class="term" id="term">
-      <div class="bar"><i class="r"></i><i class="y"></i><i class="g"></i><span class="t">trustproof &mdash; run</span></div>
+      <div class="bar"><i class="r"></i><i class="y"></i><i class="g"></i><span class="t">trustproof &mdash; sample run</span></div>
       <div class="body" id="termbody"></div>
     </div>
   </div>
@@ -234,7 +234,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
   <div class="reveal">
     <p class="eyebrow">Why scanners miss it</p>
     <h2>A broken-authorization request looks perfectly normal.</h2>
-    <p class="lead">It is authenticated. It returns a clean <code style="font-family:var(--mono);color:var(--ok)">200</code>. It differs only in <em>whose</em> data comes back. Signature scanners see nothing. TrustProof runs every operation as every identity and proves each leak against a control, so a reported finding is real and a reported pass is earned.</p>
+    <p class="lead">It is authenticated. It returns a clean <code style="font-family:var(--mono);color:var(--ok)">200</code>. It differs only in <em>whose</em> data comes back. TrustProof compares the observed access with the rules in your policy.</p>
   </div>
   <div class="matrix-wrap">
     <div class="mx reveal">
@@ -243,13 +243,13 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
     </div>
     <div class="reveal">
       <h3 style="font-size:20px;margin:0 0 10px">The matrix is its own control.</h3>
-      <p class="lead">The same request is denied to one role and allowed to another. That contrast proves the boundary is real, not a dead endpoint. When a lower-privileged role gets in where a higher one cannot, that is a confirmed finding, and the record's canary marker is the receipt.</p>
+      <p class="lead">In this example, each column represents a role. Check the highlighted result against your access policy. Different roles can have different permissions by design.</p>
     </div>
   </div>
 </div></section>
 
-<section><div class="wrap">
-  <div class="reveal"><p class="eyebrow">Capabilities</p><h2>The full authorization attack surface, with proof.</h2></div>
+<section id="coverage"><div class="wrap">
+  <div class="reveal"><p class="eyebrow">Capabilities</p><h2>What TrustProof checks</h2></div>
   <div class="grid g3" style="margin-top:28px">
     <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 4-3 7-7 8-4-1-7-4-7-8V7z"/></svg></div><h3>BOLA &amp; IDOR</h3><p>Cross-user and cross-tenant object access, confirmed with canary markers so there is far less to triage.</p></div>
     <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/></svg></div><h3>BFLA</h3><p>Role-to-function checks, including HTTP method flipping and forced browsing to privileged routes.</p></div>
@@ -271,11 +271,11 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
 </div></section>
 
 <section><div class="wrap">
-  <div class="reveal"><p class="eyebrow">Why it's different</p><h2>Proof, not guesses.</h2></div>
+  <div class="reveal"><p class="eyebrow">Why it's different</p><h2>How to interpret your results</h2></div>
   <div class="grid g4" style="margin-top:28px">
-    <div class="card reveal"><h3>Control-anchored</h3><p>Every finding carries the victim record's private marker and a control showing an authorized user could reach it. A reported leak is real; a reported pass is proven.</p></div>
-    <div class="card reveal"><h3>Signed &amp; reproducible</h3><p>Each run emits an Ed25519-signed evidence bundle, SARIF for CI, and a <code>reproduce.sh</code> that re-exploits the finding. Anyone can verify it was not edited.</p></div>
-    <div class="card reveal"><h3>Zero dependencies</h3><p>A single static Go binary built on the standard library. Nothing to audit but TrustProof itself.</p></div>
+    <div class="card reveal"><h3>Control-anchored</h3><p>Where available, TrustProof compares responses with an authorized request and checks for private record markers. Results cover only the identities, records and operations tested.</p></div>
+    <div class="card reveal"><h3>Signed &amp; reproducible</h3><p>Use the signing option to create a tamper-evident bundle. A valid signature confirms the evidence is unchanged. It cannot tell you whether every case was covered.</p></div>
+    <div class="card reveal"><h3>Zero dependencies</h3><p>A single static Go binary built on the standard library. No third-party Go modules to install.</p></div>
     <div class="card reveal"><h3>Black-box and white-box</h3><p>Runs live against the app, and reads source for controllers missing authorization checks. Discover the surface from a HAR capture, a route list, or OpenAPI.</p></div>
   </div>
 </div></section>
@@ -284,8 +284,8 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
   <div class="reveal"><p class="eyebrow">How it works</p><h2>From zero to signed evidence in three steps.</h2></div>
   <div class="steps">
     <div class="step reveal"><div class="n">1</div><h3>Describe the rules</h3><p>Write a short policy, or auto-discover the surface from captured traffic (HAR), a Laravel route list, or an OpenAPI spec.</p></div>
-    <div class="step reveal"><div class="n">2</div><h3>Run as every user</h3><p>TrustProof exercises each operation as each identity and picks the locks on every refusal that held.</p></div>
-    <div class="step reveal"><div class="n">3</div><h3>Ship the proof</h3><p>A rich signed report, SARIF for your pipeline, and a reproducible proof of concept for each finding.</p></div>
+    <div class="step reveal"><div class="n">2</div><h3>Check configured roles</h3><p>TrustProof compares observed access with the expectations in your policy.</p></div>
+    <div class="step reveal"><div class="n">3</div><h3>Share the results</h3><p>Export SARIF for your pipeline and optionally sign the evidence bundle for review.</p></div>
   </div>
   <div class="reveal" style="margin-top:26px">
     <a class="btn ghost" href="https://github.com/bonny939/trustproof/blob/main/docs/policy-cookbook.md">Policy cookbook</a>
@@ -294,14 +294,14 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
 </div></section>
 
 <section id="pricing"><div class="wrap">
-  <div class="reveal"><p class="eyebrow">Editions</p><h2>The CLI is free. Pay when you want us to run it, support it or do the testing for you.</h2></div>
+  <div class="reveal"><p class="eyebrow">Editions</p><h2>Self-host for free or ask about managed services.</h2></div>
   <div class="tiers">
-    <div class="tier reveal"><div class="ed">Community</div><h3>Open source</h3><div class="price">Free</div><p>The full engine, every tactic, SARIF, signed evidence, reproduce.sh. Self-hosted.</p><a class="btn ghost" href="https://github.com/bonny939/trustproof">Get it on GitHub</a></div>
-    <div class="tier feat reveal"><div class="ed">Cloud / Team</div><h3>Hosted</h3><div class="price">From $49<span style="font-size:13px;color:var(--faint)">/mo</span></div><p style="margin-top:10px">We scan the sites you have verified and keep your signed reports and run history.</p><!-- When the hosted app is live, link this to https://app.trustproof.dev/signup --><a class="btn primary" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20Cloud%20early%20access">Request early access</a></div>
-    <div class="tier reveal"><div class="ed">Enterprise</div><h3>Licensed</h3><div class="price">Let's talk</div><p>Commercial license, on-prem install and priority support.</p><a class="btn ghost" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20Enterprise%20enquiry">Contact us</a></div>
-    <div class="tier reveal"><div class="ed">Assessments</div><h3>Done for you</h3><div class="price">From $2,500</div><p>We test your app and deliver a signed report you can hand to your auditors.</p><a class="btn ghost" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20assessment%20request">Request a quote</a></div>
+    <div class="tier reveal"><div class="ed">Community</div><h3>Open source</h3><div class="price">Free</div><p>Run the CLI and web app yourself. Includes report history, signing and CI exports.</p><a class="btn ghost" href="https://github.com/bonny939/trustproof">Get it on GitHub</a></div>
+    <div class="tier feat reveal"><div class="ed">Cloud / Team</div><h3>Hosted</h3><div class="price">Private pilot</div><p>Ask about managed hosting and report storage. Public subscriptions are closed.</p><a class="btn primary" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20Cloud%20early%20access">Request early access</a></div>
+    <div class="tier reveal"><div class="ed">Enterprise</div><h3>Licensed</h3><div class="price">Let's talk</div><p>Discuss commercial licensing, deployment assistance and support terms.</p><a class="btn ghost" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20Enterprise%20enquiry">Contact us</a></div>
+    <div class="tier reveal"><div class="ed">Assessments</div><h3>Done for you</h3><div class="price">By quotation</div><p>We test your app and deliver a signed report you can hand to your auditors.</p><a class="btn ghost" href="mailto:bonfacemusila56@gmail.com?subject=TrustProof%20assessment%20request">Request a quote</a></div>
   </div>
-  <div class="reveal" style="margin-top:20px"><a class="btn ghost" href="https://github.com/bonny939/trustproof/blob/main/COMMERCIAL.md">Commercial use, hosting &amp; support</a></div>
+  <div class="reveal" style="margin-top:20px"><a class="btn ghost" href="https://github.com/bonny939/trustproof/blob/main/COMMERCIAL.md">Commercial use, hosting &amp; support</a> <a class="btn ghost" href="https://github.com/bonny939/trustproof/blob/main/ROADMAP.md">Roadmap</a></div>
 </div></section>
 
 <section id="agents"><div class="wrap">
@@ -316,7 +316,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;
 </div></section>
 
 <footer><div class="wrap">
-  <div>&copy; 2026 TrustProof &middot; AGPL-3.0 with a commercial option &middot; <a href="https://github.com/bonny939/trustproof" style="color:var(--soft)">github.com/bonny939/trustproof</a></div>
+  <div>&copy; 2026 TrustProof &middot; AGPL-3.0-or-later with a commercial option &middot; <a href="https://github.com/bonny939/trustproof" style="color:var(--soft)">github.com/bonny939/trustproof</a></div>
   <div class="warn">Only test systems you own or have written permission to test.</div>
 </div></footer>
 

@@ -23,7 +23,7 @@ func billingServer(t *testing.T, api http.HandlerFunc) (*Server, *User) {
 	t.Helper()
 	fake := httptest.NewServer(api)
 	t.Cleanup(fake.Close)
-	t.Setenv("PAYSTACK_SECRET_KEY", "sk_test")
+	t.Setenv("PAYSTACK_SECRET_KEY", "sk_test_local_fixture")
 	t.Setenv("PAYSTACK_API_BASE", fake.URL)
 	t.Setenv("PAYSTACK_PLAN_PRO", "PLN_pro")
 	st, err := OpenStore(t.TempDir())
@@ -39,7 +39,7 @@ func billingServer(t *testing.T, api http.HandlerFunc) (*Server, *User) {
 
 func event(t *testing.T, s *Server, body string) int {
 	t.Helper()
-	m := hmac.New(sha512.New, []byte("sk_test"))
+	m := hmac.New(sha512.New, []byte("sk_test_local_fixture"))
 	m.Write([]byte(body))
 	r := httptest.NewRequest("POST", "/billing/webhook", strings.NewReader(body))
 	r.Header.Set("x-paystack-signature", hex.EncodeToString(m.Sum(nil)))

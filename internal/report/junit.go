@@ -15,6 +15,7 @@ const JUnitFile = "results.junit.xml"
 type junitSuites struct {
 	XMLName  xml.Name     `xml:"testsuites"`
 	Tests    int          `xml:"tests,attr"`
+	Skipped  int          `xml:"skipped,attr"`
 	Failures int          `xml:"failures,attr"`
 	Time     string       `xml:"time,attr"`
 	Suites   []junitSuite `xml:"testsuite"`
@@ -23,6 +24,7 @@ type junitSuites struct {
 type junitSuite struct {
 	Name     string      `xml:"name,attr"`
 	Tests    int         `xml:"tests,attr"`
+	Skipped  int         `xml:"skipped,attr"`
 	Failures int         `xml:"failures,attr"`
 	Cases    []junitCase `xml:"testcase"`
 }
@@ -68,13 +70,22 @@ func JUnit(d *Doc) []byte {
 		}
 		suite.Cases = append(suite.Cases, c)
 	}
-	suite.Tests = len(suite.Cases)
-	if suite.Tests == 0 {
-		// A clean run still needs one passing case so CI shows a green check.
-		suite.Cases = append(suite.Cases, junitCase{Name: "all authorization rules held", Classname: d.App})
-		suite.Tests = 1
+	// A lack of findings does not imply the run completed.
+	if d.Result != "passed" && suite.Failures == 0 {
+		suite.Failures++
+		suite.Cases = append(suite.Cases, junitCase{Name: "authorization result requires review", Classname: d.App,
+			Failure: &junitFailure{Type: "run_status", Message: fmt.Sprintf("Expected a completed pass, got %q. Review the full report.", d.Result)}})
+	} else if len(suite.Cases) == 0 {
+		suite.Cases = append(suite.Cases, junitCase{Name: "configured authorization checks passed", Classname: d.App})
 	}
-	doc := junitSuites{Tests: suite.Tests, Failures: suite.Failures,
+	suite.Tests = len(suite.Cases)
+	for _, c := range suite.Cases {
+		if c.Skipped != nil {
+			suite.Skipped++
+		}
+	}
+
+	doc := junitSuites{Tests: suite.Tests, Skipped: suite.Skipped, Failures: suite.Failures,
 		Time: fmt.Sprintf("%.0f", suiteSeconds(d)), Suites: []junitSuite{suite}}
 	b, _ := xml.MarshalIndent(doc, "", "  ")
 	return append([]byte(xml.Header), append(b, '\n')...)
@@ -83,7 +94,7 @@ func JUnit(d *Doc) []byte {
 func suiteSeconds(d *Doc) float64 {
 	s, err1 := time.Parse(time.RFC3339, d.Started)
 	f, err2 := time.Parse(time.RFC3339, d.Finished)
-	if err1 != nil || err2 != nil {
+	if err1 != nil || err2 != nil || f.Before(s) {
 		return 0
 	}
 	return f.Sub(s).Seconds()

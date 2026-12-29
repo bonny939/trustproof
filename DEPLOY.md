@@ -1,3 +1,5 @@
+> For a private pilot, follow [PILOT.md](PILOT.md) first. Keep customer billing disabled. Any provider setup below belongs in an isolated test environment until provider validation is complete.
+
 # Deploying TrustProof
 
 Three separate things. The CLI is installed by users, not deployed. The website

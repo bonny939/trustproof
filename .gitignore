@@ -13,3 +13,12 @@ e2e/report.html
 e2e/reproduce.sh
 e2e/evidence.json
 dist/
+
+# Local overrides, private key containers and browser captures
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.har
+gitleaks-report*.json

@@ -18,6 +18,8 @@ import (
 type Server struct {
 	store    *Store
 	pay      *Paystack
+	polar    *polarSandbox
+	invites  map[string]bool
 	mux      *http.ServeMux
 	secure   bool   // set Secure on cookies (true behind HTTPS)
 	baseURL  string // public base URL, for payment callbacks
@@ -33,6 +35,11 @@ func NewServer(store *Store, baseURL string, secure bool) *Server {
 	s := &Server{store: store, pay: NewPaystack(), mux: http.NewServeMux(), secure: secure,
 		baseURL: strings.TrimRight(baseURL, "/"), throttle: newThrottler(), signups: &throttler{hits: map[string][]time.Time{}, maxFails: 10, window: time.Hour},
 		mails: &throttler{hits: map[string][]time.Time{}, maxFails: 5, window: time.Hour}, slots: make(chan struct{}, maxScans)}
+	s.invites = pilotInvites()
+	s.polar = loadPolarSandbox(s.pay)
+	if s.invites != nil && (!s.pay.testMode() || s.pay.currency != "USD") {
+		s.pay.secret = ""
+	}
 	s.routes()
 	return s
 }
@@ -74,11 +81,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /targets/{id}/scan", s.need(s.confirmed(s.scanTarget)))
 	s.mux.HandleFunc("POST /targets/{id}/upload", s.need(s.uploadEvidence))
 	s.mux.HandleFunc("GET /reports/{id}", s.need(s.viewReport))
+	s.mux.HandleFunc("POST /reports/{id}/delete", s.need(s.deleteReport))
 	s.mux.HandleFunc("GET /billing", s.need(s.billing))
 	s.mux.HandleFunc("GET /billing/checkout", s.need(s.confirmed(s.checkout)))
 	s.mux.HandleFunc("GET /billing/callback", s.need(s.billingCallback))
 	s.mux.HandleFunc("GET /billing/manage", s.need(s.manageBilling))
 	s.mux.HandleFunc("POST /billing/webhook", s.webhook)
+	s.mux.HandleFunc("POST /billing/polar/events", s.polarEvents)
+	s.mux.HandleFunc("POST /billing/polar/{action}", s.need(s.confirmed(s.polarRedirect)))
 }
 
 // maxRequest covers the largest upload, an evidence bundle.
@@ -178,7 +188,15 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, landingPage, map[string]any{})
 		return
 	}
-	s.render(w, r, dashboardPage, map[string]any{"User": u, "Targets": s.store.TargetsOf(u.ID), "CSRF": sess.CSRF, "Unconfirmed": !s.ready(u)})
+	targets := s.store.TargetsOf(u.ID)
+	verified := false
+	for _, target := range targets {
+		if target.Verified {
+			verified = true
+			break
+		}
+	}
+	s.render(w, r, dashboardPage, map[string]any{"User": u, "Targets": targets, "Verified": verified, "Pilot": s.invites != nil, "CSRF": sess.CSRF, "Unconfirmed": !s.ready(u)})
 }
 
 func (s *Server) page(tmpl string, _ any) http.HandlerFunc {
@@ -197,11 +215,20 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, signupPage, map[string]any{"Error": "Enter a valid email."})
 		return
 	}
+	if s.invites != nil && (s.mail == nil || !s.invites[email]) {
+		w.WriteHeader(http.StatusForbidden)
+		s.render(w, r, signupPage, map[string]any{"Error": "Pilot registration requires an invitation and email confirmation. Contact your pilot coordinator."})
+		return
+	}
 	if err := ValidPassword(pass); err != nil {
 		s.render(w, r, signupPage, map[string]any{"Error": err.Error()})
 		return
 	}
 	u, err := s.store.CreateUser(email, HashPassword(pass))
+	if err != nil && err != ErrExists {
+		http.Error(w, "Registration is temporarily unavailable. Please try again later.", 503)
+		return
+	}
 	if err != nil {
 		s.render(w, r, signupPage, map[string]any{"Error": err.Error()})
 		return
@@ -214,7 +241,10 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 			s.store.Audit("mail.fail", u.ID, err.Error())
 		}
 	}
-	s.setSession(w, u.ID)
+	if err := s.setSession(w, u.ID); err != nil {
+		http.Error(w, "Your account exists, but we could not start a session. Please sign in again later.", 503)
+		return
+	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -241,7 +271,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.throttle.reset(key)
 	s.store.Audit("login", u.ID, "from "+clientIP(r))
-	s.setSession(w, u.ID)
+	if err := s.setSession(w, u.ID); err != nil {
+		http.Error(w, "Your account exists, but we could not start a session. Please sign in again later.", 503)
+		return
+	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
