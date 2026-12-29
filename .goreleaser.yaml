@@ -71,12 +71,12 @@ brews:
       token: "{{ .Env.TAP_TOKEN }}"
     # Skipped until the TAP_TOKEN secret exists, so a release never fails on it.
     skip_upload: '{{ if .Env.TAP_TOKEN }}false{{ else }}true{{ end }}'
-    homepage: "https://trustproof.dev"
+    homepage: "https://bonny939.github.io/trustproof/"
     description: "Prove your application enforces its own authorization rules"
     license: "AGPL-3.0-or-later"
     commit_author:
       name: goreleaser
-      email: releases@trustproof.dev
+      email: bonfacemusila56@gmail.com
     test: |
       system "#{bin}/trustproof", "version"
 
@@ -87,7 +87,7 @@ scoops:
       name: scoop-bucket
       token: "{{ .Env.TAP_TOKEN }}"
     skip_upload: '{{ if .Env.TAP_TOKEN }}false{{ else }}true{{ end }}'
-    homepage: "https://trustproof.dev"
+    homepage: "https://bonny939.github.io/trustproof/"
     description: "Prove your application enforces its own authorization rules"
     license: "AGPL-3.0-or-later"
 

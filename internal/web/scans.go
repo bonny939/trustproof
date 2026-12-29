@@ -32,7 +32,13 @@ func (s *Store) StartScan(uid, tid string) (string, error) {
 	}
 	r := &Report{ID: id(), UserID: uid, TargetID: tid, Source: "server-run", Result: "running", CreatedAt: time.Now().UTC()}
 	s.d.Reports[r.ID] = r
-	return r.ID, s.flush()
+	if err := s.flush(); err != nil {
+		// No scan will run, so leave nothing marked as running or counted.
+		delete(s.d.Reports, r.ID)
+		s.d.ScanMonth[scanKey(uid, r.CreatedAt)]--
+		return "", errors.New("the scan could not be saved, so it was not started or counted. Try again later")
+	}
+	return r.ID, nil
 }
 
 // FinishScan stores the outcome. A scan that could not run is given back.

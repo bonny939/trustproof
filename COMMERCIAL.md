@@ -8,7 +8,7 @@
 | Managed Cloud | Private pilot enquiries | Discuss a limited evaluation with managed hosting and report storage. Public checkout is closed. |
 | Pro and Team | Proposed monthly plans | The software displays USD 49 for Pro and USD 199 for Team in test billing. These are preview prices. Team currently represents higher limits only. |
 | Enterprise | By enquiry | Discuss a separate commercial license, deployment assistance or priority support. Scope and fees require a written agreement. |
-| Assessment services | By quotation | Agree on authorized scope, timing, deliverables and fees before work begins. |
+| Assessment services | From USD 2,500 | Agree on authorized scope, timing, deliverables and fees before work begins. |
 
 The service fees cover hosting or professional work. A paid contract is optional for people using the repository under its open-source license. Pricing for a managed service does not restrict the rights granted by that license.
 
