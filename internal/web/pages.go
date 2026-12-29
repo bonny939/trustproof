@@ -173,15 +173,19 @@ input[type=checkbox]{width:auto}summary{cursor:pointer;color:var(--accent)}
 {{if .Pending}}<p role="status">Waiting for your subscription confirmation. Refresh this page in a moment. Do not pay again.</p>{{end}}
 <p class="mut sm">You are on the <b>{{.User.Plan}}</b> plan.{{if and (not .Paystack) (not .Polar)}} Online billing is unavailable. Contact your pilot coordinator.{{end}}
 {{if ne (print .User.Plan) "free"}}Paid until {{.User.PaidUntil.Format "2 Jan 2006"}}. {{if .User.PolarID}}{{if .User.PolarEnding}}Ends at the close of this period.{{else}}Renews automatically.{{end}}{{else if .User.Subscription}}It renews by itself. <a href="/billing/manage">Manage subscription</a>{{else}}It does not renew by itself.{{end}}{{end}}</p>
+{{if and .Polar (eq (print .User.Plan) "free") (not .Pending)}}
+{{if .User.PolarID}}<p role="status">Your billing period ended. Check your existing subscription before paying again.</p>
+{{else if not .User.PolarUpdated.IsZero}}<p>If a renewal failed, use the link in Polar’s email to pay the outstanding invoice. Avoid starting a second subscription. Refresh this page after payment.</p>{{end}}
+{{end}}
 {{if and .Polar .User.PolarID}}<form method="post" action="/billing/polar/manage"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn">Manage Polar subscription</button></form>{{end}}
 <div class="plans">
 <div class="plan"><h3>Free</h3><div class="price">$0</div><p class="sm mut">{{(index .Limits "free").Targets}} target, {{(index .Limits "free").Scans}} scans/mo</p></div>
 <div class="plan"><h3>Pro</h3><div class="price">$49<span class="sm mut">/mo</span></div>
 <p class="sm mut">{{(index .Limits "pro").Targets}} targets, {{(index .Limits "pro").Scans}} scans/mo</p>
-{{if and .Polar (eq (print .User.Plan) "free") (not .Pending)}}<form method="post" action="/billing/polar/checkout"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="plan" value="pro"><button class="btn">Try with Polar</button></form>{{else if and .Paystack (not .User.Subscription)}}<a class="btn" href="/billing/checkout?plan=pro">Continue with Paystack</a>{{end}}</div>
+{{if and .Polar (eq (print .User.Plan) "free") (not .Pending) (not .User.PolarID)}}<form method="post" action="/billing/polar/checkout"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="plan" value="pro"><button class="btn">Try with Polar</button></form>{{else if and .Paystack (not .User.Subscription)}}<a class="btn" href="/billing/checkout?plan=pro">Continue with Paystack</a>{{end}}</div>
 <div class="plan"><h3>Team</h3><div class="price">$199<span class="sm mut">/mo</span></div>
 <p class="sm mut">{{(index .Limits "team").Targets}} targets, {{(index .Limits "team").Scans}} scans/mo</p>
-{{if and .Polar (eq (print .User.Plan) "free") (not .Pending)}}<form method="post" action="/billing/polar/checkout"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="plan" value="team"><button class="btn">Try with Polar</button></form>{{else if and .Paystack (not .User.Subscription)}}<a class="btn" href="/billing/checkout?plan=team">Continue with Paystack</a>{{end}}</div>
+{{if and .Polar (eq (print .User.Plan) "free") (not .Pending) (not .User.PolarID)}}<form method="post" action="/billing/polar/checkout"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="plan" value="team"><button class="btn">Try with Polar</button></form>{{else if and .Paystack (not .User.Subscription)}}<a class="btn" href="/billing/checkout?plan=team">Continue with Paystack</a>{{end}}</div>
 </div>{{template "layout_bot" .}}{{end}}
 `))
 
