@@ -1,35 +1,29 @@
-# TrustProof (working name)
+# TrustProof
 
-## Editions
+TrustProof checks application permissions against the rules you define. Review the results by role and tenant, export them to CI or share a signed report. A result covers only the identities, records and operations included in that run.
 
-The command-line tool is free and open source. Paid tiers cover running it for
-you and standing behind it. See [MONETIZATION.md](MONETIZATION.md) for the model
-and [COMMERCIAL.md](COMMERCIAL.md) for hosting, enterprise licensing, and
-assessments.
+[Quickstart](docs/quickstart.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Report a security issue](SECURITY.md)
 
-- Community - free, open-source CLI (this repository)
-- Cloud / Team - hosted scans and report history (subscription)
-- Enterprise - commercial license, on-prem, support (contact)
-- Assessments - done-for-you testing delivered as a signed report
+## Free software and paid services
+
+| Option | Status |
+| --- | --- |
+| Community | Free to self-host. The repository includes the CLI, web application, local reports, optional signing and CI exports. |
+| Managed Cloud | Private pilot enquiries only. Public subscriptions are closed. |
+| Pro and Team | Preview billing tiers with different usage limits. Team does not include shared seats. |
+| Commercial licensing, support and assessments | Available for discussion and quotation. |
+
+See [editions and services](COMMERCIAL.md) for details and [private pilot setup](PILOT.md) for participation and data handling.
 
 ## License
 
-Open-core: the CLI is licensed under AGPL-3.0-or-later (see `LICENSE`). A
-competitor cannot run it as a closed hosted service without open-sourcing their
-changes. A separate commercial license is available for organizations that
-cannot accept the AGPL terms (see `COMMERCIAL.md`).
+The repository uses [AGPL-3.0-or-later](LICENSE). Review the license terms before distributing or hosting a modified version. Contact the maintainer about separate commercial licensing.
 
 ## Documentation
 
 - [Quickstart](docs/quickstart.md) - install, draft a policy, run, read the report
 - [Policy cookbook](docs/policy-cookbook.md) - the full policy format with examples
 - [CI example](docs/ci-example.yml) - GitHub Actions: run, upload SARIF, gate the build
-
-Website and `llms.txt` (for AI assistants): see [`docs/`](docs/) - enable GitHub Pages (Settings → Pages → Deploy from branch → `main` / `/docs`) to publish the landing page and `/llms.txt`.
-
-TrustProof checks that an application really enforces its own permission rules. You write down who may do what. It then tries everything as every user, through the web pages, the API and the tools the application offers to AI agents (MCP), and writes a signed report that can be handed to a customer or an auditor.
-
-One program, no installation, no third-party libraries.
 
 ## Try it in one minute (Windows)
 
@@ -111,12 +105,12 @@ A mobile app is tested through its backend: the authorization boundary lives in 
 | --- | --- |
 | Held | Had to be refused and was, and a permitted user could do the same thing the same way |
 | Worked | Had to be allowed and was |
-| Violation | Someone got through, shown by the private marker or by a changed record |
+| Violation | The configured check reported a violation. Review the supporting evidence and policy. |
 | Suspected | Looks wrong, a person should decide |
 | Broken | Your policy allows it, but the app refused |
 | Inconclusive | Nothing proven either way. Never counted as a pass |
 
-Exit codes: 0 all rules held, 1 a new way past the rules, 2 could not run, 3 proof incomplete.
+Exit codes: 0 no new blocking findings under the configured policy, 1 a new way past the rules, 2 could not run, 3 proof incomplete.
 
 ## Black-box and whitebox
 
@@ -290,23 +284,9 @@ scans per month).
 
 ### Billing
 
-Billing uses Paystack. Prices are $49 (Pro) and $199 (Team) a month.
-Keys come from the environment, never the source or the command line:
+Billing is optional. Leave provider credentials empty for customer pilots. The repository includes Paystack integration and a sandbox-only Polar adapter. The automated pilot checks use local provider simulations. They do not verify live checkout, settlement or real webhook delivery.
 
-    export PAYSTACK_SECRET_KEY=sk_test_xxx
-    export PAYSTACK_PUBLIC_KEY=pk_test_xxx
-    export PAYSTACK_CURRENCY=USD        # default
-    export PAYSTACK_PLAN_PRO=PLN_xxx    # optional, makes checkout a subscription
-    export PAYSTACK_PLAN_TEAM=PLN_xxx
-
-Or put them in a `.env` file next to the binary (see `.env.example`); `serve`
-reads it automatically and never takes keys on the command line. The `.env`
-file is gitignored, so real keys stay out of version control.
-
-Webhook events are rejected unless their `x-paystack-signature` HMAC-SHA512 is
-valid, and a payment counts only if its currency and amount cover the plan. Each
-payment buys one month, and access ends shortly after the paid time runs out. Without keys set, the app runs
-normally on the free plan and the upgrade buttons are hidden.
+See the [pilot guide](PILOT.md) and [configuration example](.env.example) for test isolation, invitation settings and registration requirements.
 
 Security built in: PBKDF2 password hashing, HttpOnly SameSite=Lax session
 cookies, CSRF tokens on every state-changing form, failed-login throttling, and

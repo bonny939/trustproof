@@ -32,6 +32,10 @@ It fits API security testing, DAST for authorization, multi-tenant SaaS penetrat
 - Zero third-party dependencies: a single static Go binary built on the standard library.
 - Black-box and white-box: runs live, and reads Laravel source for missing authorization checks.
 
+## Availability
+
+The CLI and web app are free to self-host under AGPL-3.0-or-later. Managed hosting is at the private pilot stage. Public subscriptions are closed. See [editions and services](https://github.com/bonny939/trustproof/blob/main/COMMERCIAL.md).
+
 ## Links
 
 - [GitHub repository](https://github.com/bonny939/trustproof): source, README, usage

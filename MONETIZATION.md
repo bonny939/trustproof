@@ -1,3 +1,5 @@
+> Internal planning notes. See [editions and services](COMMERCIAL.md) for current availability. Prices and proposed offerings below are illustrative.
+
 # How TrustProof makes money
 
 The open-source CLI is the funnel, not the business. Free distribution builds
