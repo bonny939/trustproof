@@ -62,7 +62,7 @@ func (s *Server) polarRedirect(w http.ResponseWriter, r *http.Request, u *User) 
 	switch r.PathValue("action") {
 	case "checkout":
 		product := p.products[Plan(r.FormValue("plan"))]
-		if product == "" || u.Plan != PlanFree || u.Subscription != "" {
+		if product == "" || u.Plan != PlanFree || u.Subscription != "" || u.PolarID != "" {
 			http.Error(w, "Check your current plan before starting checkout.", 409)
 			return
 		}

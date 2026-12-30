@@ -196,4 +196,19 @@ func TestPilotPolar(t *testing.T) {
 	if send(2, end, false, false) != 204 || current().Plan != PlanFree {
 		t.Fatal("delayed renewal restored revoked plan")
 	}
+	if !strings.Contains(v.do("GET", "/billing", nil).Body.String(), "outstanding invoice") {
+		t.Fatal("missing renewal recovery instructions")
+	}
+	if send(5, end, false, false) != 204 || current().Plan != PlanPro {
+		t.Fatal("payment recovery")
+	}
+	s.store.mu.Lock()
+	s.store.d.Users[u.ID].PaidUntil = now.Add(-time.Minute)
+	s.store.mu.Unlock()
+	if v.do("POST", "/billing/polar/checkout", url.Values{"plan": {"pro"}}).Code != 409 {
+		t.Fatal("duplicate checkout during renewal")
+	}
+	if strings.Contains(v.do("GET", "/billing", nil).Body.String(), "/billing/polar/checkout") {
+		t.Fatal("checkout offered during renewal")
+	}
 }
