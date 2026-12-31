@@ -5,12 +5,11 @@
 Three separate things. The CLI is installed by users, not deployed. The website
 is static. The hosted app is a service.
 
-## 1. Website (marketing site + llms.txt)
+## 1. Website
 
 Served from `docs/` by GitHub Pages at https://bonny939.github.io/trustproof/.
 
-GitHub: Settings, Pages, Deploy from branch, `main`, `/docs`. The file for AI
-assistants is then at https://bonny939.github.io/trustproof/llms.txt.
+In GitHub, open Settings → Pages and select Deploy from a branch. Choose the `main` branch and the `/docs` folder.
 
 To use your own domain later, enter it under Settings, Pages, Custom domain.
 At your registrar, add four A records for the apex domain and one CNAME:

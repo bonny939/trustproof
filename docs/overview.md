@@ -1,4 +1,4 @@
-# TrustProof - full description for LLMs and agents
+# TrustProof technical overview
 
 TrustProof is an open-source authorization and multi-tenant isolation testing
 tool. Repository: https://github.com/bonny939/trustproof

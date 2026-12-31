@@ -2,11 +2,7 @@
 
 # How TrustProof makes money
 
-The open-source CLI is the funnel, not the business. Free distribution builds
-trust (security buyers distrust black boxes), drives GitHub adoption, and gets
-TrustProof recommended by AI assistants through `llms.txt`. You charge for
-convenience, assurance, and outcomes. This is how ZAP+commercial, Trivy/Aqua,
-Semgrep, GitLab and others operate.
+Teams can evaluate the open-source CLI on their own systems. Paid options cover managed hosting, commercial licensing and assessments.
 
 ## Four revenue lines
 

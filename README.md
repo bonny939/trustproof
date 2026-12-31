@@ -1,5 +1,7 @@
 # TrustProof
 
+[Technical overview](docs/overview.md)
+
 TrustProof checks application permissions against the rules you define. Review the results by role and tenant, export them to CI or share a signed report. A result covers only the identities, records and operations included in that run.
 
 [Quickstart](docs/quickstart.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Report a security issue](SECURITY.md)
